@@ -1,0 +1,123 @@
+import base64
+from io import BytesIO
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from PIL import Image, UnidentifiedImageError
+from pydantic import BaseModel, Field
+
+from ..auth.jwt import get_current_user
+from ..auth.models import User
+from ..config import get_settings
+from ..services.database import reserve_daily_query
+from ..services.erpnext_live import ERPNextLiveError, ERPNextPermissionError
+from ..services.erpnext_sessions import ERPNextSessionError
+from ..services.rag import answer_question
+
+router = APIRouter(prefix="/chat", tags=["chat"])
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_PIXELS = 20_000_000
+IMAGE_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG"}
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+
+
+class ChatResponse(BaseModel):
+    answer: str
+    sources: list[dict]
+    blocked: bool = False
+
+
+def _image_data_url(image: UploadFile) -> str:
+    expected_format = IMAGE_FORMATS.get(image.content_type or "")
+    if expected_format is None:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Only PNG and JPEG screenshots are supported.",
+        )
+    if image.size is not None and image.size > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Screenshot exceeds the 5 MB upload limit.",
+        )
+
+    image_bytes = image.file.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Screenshot exceeds the 5 MB upload limit.",
+        )
+    try:
+        with Image.open(BytesIO(image_bytes)) as decoded:
+            if decoded.format != expected_format:
+                raise HTTPException(
+                    status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail="Image content does not match its declared file type.",
+                )
+            if decoded.width * decoded.height > MAX_IMAGE_PIXELS:
+                raise HTTPException(
+                    status.HTTP_413_CONTENT_TOO_LARGE,
+                    detail="Screenshot dimensions are too large to process.",
+                )
+            decoded.verify()
+    except (
+        Image.DecompressionBombError,
+        OSError,
+        SyntaxError,
+        UnidentifiedImageError,
+        ValueError,
+    ) as exc:
+        raise HTTPException(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="The uploaded file is not a valid PNG or JPEG image.",
+        ) from exc
+
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+    return f"data:{image.content_type};base64,{encoded}"
+
+
+def _run_chat(
+    user: User,
+    question: str,
+    image_data_url: str | None = None,
+) -> ChatResponse:
+    allowed, _ = reserve_daily_query(user.email)
+    if not allowed:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Daily query quota reached ({get_settings().daily_query_limit}).",
+        )
+    try:
+        if image_data_url is None:
+            result = answer_question(user, question)
+        else:
+            result = answer_question(
+                user, question, image_data_url=image_data_url
+            )
+    except ERPNextSessionError as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    except ERPNextPermissionError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except ERPNextLiveError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    return ChatResponse(answer=result.answer, sources=result.sources, blocked=result.blocked)
+
+
+@router.post("", response_model=ChatResponse)
+def chat(request: ChatRequest, user: User = Depends(get_current_user)) -> ChatResponse:
+    return _run_chat(user, request.question)
+
+
+@router.post("/image", response_model=ChatResponse)
+def chat_with_image(
+    image: UploadFile = File(...),
+    question: str = Form(default="", max_length=4000),
+    user: User = Depends(get_current_user),
+) -> ChatResponse:
+    question = question.strip() or (
+        "Please analyze the attached screenshot and explain the visible issue."
+    )
+    return _run_chat(user, question, _image_data_url(image))

@@ -1,0 +1,13 @@
+---
+title: Publication Notes
+authority_level: 3
+---
+This local library contains 31 manuals in PDF and editable Word format: eight department handbooks, fourteen Accounts function volumes covering 104 functions, and nine existing function/production guides refreshed for the new interface.
+
+Accounts passed independent review at 93.3/100. The refreshed Purchase Invoice function guide passed at 94/100. The other refreshed guides received screenshot/source matching, live workflow corrections and primary-agent export checks; they do not carry a separately awarded independent numerical score.
+
+The older guides retain their operating content and house layout. All 235 ERP screenshot placements were replaced with current UAT or live captures. Captions distinguish the actual environment and saved, Draft, Approved or unsaved state. Four diagrams with obsolete submission wording were corrected, including the accepted Purchase Invoice diagram.
+
+Live evidence limits are called out in the affected guides. Blanket Order was empty. The available Proforma and Packing examples were Draft, with no populated saved packing Bags example. Historical Contract records did not offer Create Sales Order in the inspected session. Historical process and weighment values are illustrations of controls, not validated new transactions. Use the actual source evidence, permitted action and assigned reviewer before release.
+
+No ERP transaction was saved, submitted, approved or posted to create these illustrations. Original source manuals were preserved.

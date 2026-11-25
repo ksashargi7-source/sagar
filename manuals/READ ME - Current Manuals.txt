@@ -1,0 +1,5 @@
+---
+title: Current Manuals Read Me
+authority_level: 3
+---
+Current MiniMines ERP manuals: 31 PDFs displayed directly in the main folder. Matching editable DOCX files are in Editable Word Copies. Independent acceptance reports are in Quality Reviews. Read Publication Notes.txt for live/UAT evidence limitations. Accounts passed at 93.3/100; the refreshed Purchase Invoice guide passed at 94/100. Other refreshed guides received source matching and export checks without an independent numerical score. See Manuals-Revision-Register.csv for the complete list.
