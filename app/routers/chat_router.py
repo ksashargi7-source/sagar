@@ -2,6 +2,7 @@ import base64
 from io import BytesIO
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import StreamingResponse
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel, Field
 
@@ -12,6 +13,7 @@ from ..services.database import reserve_daily_query
 from ..services.erpnext_live import ERPNextLiveError, ERPNextPermissionError
 from ..services.erpnext_sessions import ERPNextSessionError
 from ..services.rag import answer_question
+from ..services.voice import speech_to_text, text_to_speech_stream
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -21,6 +23,11 @@ IMAGE_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG"}
 
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
+
+
+class TTSRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)
+    voice_id: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -121,3 +128,33 @@ def chat_with_image(
         "Please analyze the attached screenshot and explain the visible issue."
     )
     return _run_chat(user, question, _image_data_url(image))
+
+
+@router.post("/tts")
+def generate_speech(
+    request: TTSRequest,
+    user: User = Depends(get_current_user),
+):
+    try:
+        stream = text_to_speech_stream(request.text, voice_id=request.voice_id)
+        return StreamingResponse(stream, media_type="audio/mpeg")
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"ElevenLabs TTS service error: {exc}",
+        ) from exc
+
+
+@router.post("/stt")
+def transcribe_speech(
+    audio: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+):
+    try:
+        text = speech_to_text(audio.file)
+        return {"text": text}
+    except Exception as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"ElevenLabs STT service error: {exc}",
+        ) from exc

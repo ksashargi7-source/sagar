@@ -1,4 +1,5 @@
 from functools import lru_cache
+import os
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,6 +11,11 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    def __init__(self, **values):
+        super().__init__(**values)
+        if self.elevenlabs_api_key and "ELEVENLABS_API_KEY" not in os.environ:
+            os.environ["ELEVENLABS_API_KEY"] = self.elevenlabs_api_key
 
     erpnext_base_url: str = ""
     erpnext_api_key: str = Field(
@@ -46,6 +52,19 @@ class Settings(BaseSettings):
     bharat_router_api_key: str = ""
     llm_model: str = "qwen2.5"
     bharat_router_vision_model: str = "qwen2.5-vl-7b-instruct"
+
+    elevenlabs_api_key: str = Field(
+        default="",
+        validation_alias=AliasChoices("ELEVENLABS_API_KEY", "elevenlabs_api_key"),
+    )
+    elevenlabs_voice_id: str = Field(
+        default="XrExE9yKIg1WjnnlVkGX",
+        validation_alias=AliasChoices("ELEVENLABS_VOICE_ID", "elevenlabs_voice_id"),
+    )
+    elevenlabs_model_id: str = Field(
+        default="eleven_multilingual_v2",
+        validation_alias=AliasChoices("ELEVENLABS_MODEL_ID", "elevenlabs_model_id"),
+    )
 
     top_k: int = 5
     chunk_size: int = 900

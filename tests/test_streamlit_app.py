@@ -9,8 +9,12 @@ from streamlit.testing.v1 import AppTest
 APP_PATH = Path(__file__).resolve().parents[1] / "ui" / "streamlit_app.py"
 
 
+def _make_app() -> AppTest:
+    return AppTest.from_file(str(APP_PATH), default_timeout=15)
+
+
 def test_login_screen_renders_without_authentication():
-    app = AppTest.from_file(str(APP_PATH)).run()
+    app = _make_app().run()
 
     assert not app.exception
     assert any(button.label == "Sign in" for button in app.button)
@@ -19,7 +23,7 @@ def test_login_screen_renders_without_authentication():
 
 
 def test_authenticated_workspace_shows_session_conversations_and_sources():
-    app = AppTest.from_file(str(APP_PATH)).run()
+    app = _make_app().run()
     app.session_state["token"] = "test-token"
     app.session_state["user"] = {
         "full_name": "Test User",
@@ -59,7 +63,7 @@ def test_authenticated_workspace_shows_session_conversations_and_sources():
 
 
 def test_authenticated_navigation_renders_explore_library_and_history():
-    app = AppTest.from_file(str(APP_PATH)).run()
+    app = _make_app().run()
     app.session_state["token"] = "test-token"
     app.session_state["user"] = {
         "full_name": "Test User",
@@ -100,7 +104,7 @@ def test_screenshot_attachment_is_sent_to_the_image_chat_endpoint(monkeypatch):
         )
 
     monkeypatch.setattr(requests, "post", fake_post)
-    app = AppTest.from_file(str(APP_PATH)).run()
+    app = _make_app().run()
     app.session_state["token"] = "test-token"
     app.session_state["user"] = {
         "full_name": "Test User",

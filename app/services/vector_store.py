@@ -12,7 +12,7 @@ from .guardrails import expand_material_request_abbreviation
 from .database import get_engine
 from .embeddings import embed_text, embed_texts
 
-MAX_VECTOR_DISTANCE = 0.33
+MAX_VECTOR_DISTANCE = 0.50
 EMBEDDING_BATCH_SIZE = 64
 _RETRIEVAL_STOP_WORDS = {
     "a", "about", "all", "an", "and", "are", "as", "at", "be", "can", "check",
