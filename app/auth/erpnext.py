@@ -95,3 +95,59 @@ def authenticate_erpnext(email: str, password: str) -> ERPNextLogin:
         ),
         cookies=cookies,
     )
+
+
+def lookup_erpnext_profile_by_email(email: str) -> tuple[list[str], str | None]:
+    """Best-effort ERPNext User roles and Employee designation lookup via service token."""
+    cleaned_email = (email or "").strip()
+    if not cleaned_email:
+        return [], None
+
+    settings = get_settings()
+    base_url = settings.erpnext_base_url.rstrip("/")
+    api_key = getattr(settings, "erpnext_api_key", "")
+    api_secret = getattr(settings, "erpnext_api_secret", "")
+    if not base_url or not api_key or not api_secret:
+        return [], None
+
+    roles: list[str] = []
+    designation: str | None = None
+    with requests.Session() as session:
+        session.headers["Authorization"] = f"token {api_key}:{api_secret}"
+        try:
+            user_resp = session.get(
+                f"{base_url}/api/resource/User/{quote(cleaned_email, safe='')}",
+                params={"fields": json.dumps(["name", "enabled", "roles"])},
+                timeout=10,
+                allow_redirects=False,
+            )
+            if user_resp.status_code == 200:
+                erp_user = user_resp.json().get("data") or {}
+                if erp_user.get("enabled", 1):
+                    roles = [
+                        str(item.get("role"))
+                        for item in erp_user.get("roles", [])
+                        if isinstance(item, dict) and item.get("role")
+                    ]
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            pass
+
+        try:
+            emp_resp = session.get(
+                f"{base_url}/api/resource/Employee",
+                params={
+                    "filters": json.dumps([["Employee", "user_id", "=", cleaned_email]]),
+                    "fields": json.dumps(["designation"]),
+                    "limit_page_length": 1,
+                },
+                timeout=10,
+                allow_redirects=False,
+            )
+            if emp_resp.status_code == 200:
+                employees = emp_resp.json().get("data") or []
+                if employees and isinstance(employees[0], dict):
+                    designation = employees[0].get("designation")
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            pass
+
+    return roles, designation

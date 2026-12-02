@@ -81,6 +81,17 @@ def _check_response(response: requests.Response, operation: str) -> None:
 
 def _open_user_session(user: User) -> requests.Session:
     settings = get_settings()
+    use_service_account = getattr(settings, "erpnext_use_service_account", False)
+    api_key = getattr(settings, "erpnext_api_key", "")
+    api_secret = getattr(settings, "erpnext_api_secret", "")
+    if use_service_account and api_key and api_secret:
+        base_url = settings.erpnext_base_url.rstrip("/")
+        if not base_url:
+            raise ERPNextLiveError("ERPNEXT_BASE_URL is not configured.")
+        session = requests.Session()
+        session.headers["Authorization"] = f"token {api_key}:{api_secret}"
+        return session
+
     cookies = load_erpnext_session(user)
     session = requests.Session()
     session.cookies.update(cookies)

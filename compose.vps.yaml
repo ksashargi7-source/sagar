@@ -1,0 +1,79 @@
+name: erp-chatbot
+
+services:
+  api:
+    build: .
+    image: erp-chatbot:latest
+    container_name: erp-chatbot-api
+    restart: unless-stopped
+    env_file: .env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    networks:
+      - internal
+      - coolify
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.services.erp-chatbot-api.loadbalancer.server.port=8000
+      - "traefik.http.routers.erp-chatbot-api.rule=Host(`${TEST_DOMAIN}`) && (PathPrefix(`/_mmos`) || PathPrefix(`/auth`) || PathPrefix(`/chat`) || PathPrefix(`/documents`) || Path(`/health`))"
+      - traefik.http.routers.erp-chatbot-api.entrypoints=https
+      - traefik.http.routers.erp-chatbot-api.priority=20
+      - traefik.http.routers.erp-chatbot-api.tls=true
+      - traefik.http.routers.erp-chatbot-api.tls.certresolver=letsencrypt
+      - traefik.http.routers.erp-chatbot-api.service=erp-chatbot-api
+      - "traefik.http.routers.erp-chatbot-api-http.rule=Host(`${TEST_DOMAIN}`) && (PathPrefix(`/_mmos`) || PathPrefix(`/auth`) || PathPrefix(`/chat`) || PathPrefix(`/documents`) || Path(`/health`))"
+      - traefik.http.routers.erp-chatbot-api-http.entrypoints=http
+      - traefik.http.routers.erp-chatbot-api-http.priority=20
+      - traefik.http.routers.erp-chatbot-api-http.middlewares=erp-chatbot-api-https
+      - traefik.http.routers.erp-chatbot-api-http.service=erp-chatbot-api
+      - traefik.http.middlewares.erp-chatbot-api-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.erp-chatbot-api-https.redirectscheme.permanent=true
+
+  ui:
+    image: erp-chatbot:latest
+    container_name: erp-chatbot-ui
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RAG_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    command: ["streamlit", "run", "ui/streamlit_app.py", "--server.port", "8501", "--server.address", "0.0.0.0", "--server.headless", "true"]
+    networks:
+      - internal
+      - coolify
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=coolify
+      - traefik.http.services.erp-chatbot-ui.loadbalancer.server.port=8501
+      - "traefik.http.routers.erp-chatbot-ui.rule=Host(`${TEST_DOMAIN}`)"
+      - traefik.http.routers.erp-chatbot-ui.entrypoints=https
+      - traefik.http.routers.erp-chatbot-ui.priority=10
+      - traefik.http.routers.erp-chatbot-ui.tls=true
+      - traefik.http.routers.erp-chatbot-ui.tls.certresolver=letsencrypt
+      - traefik.http.routers.erp-chatbot-ui.service=erp-chatbot-ui
+      - "traefik.http.routers.erp-chatbot-ui-http.rule=Host(`${TEST_DOMAIN}`)"
+      - traefik.http.routers.erp-chatbot-ui-http.entrypoints=http
+      - traefik.http.routers.erp-chatbot-ui-http.priority=10
+      - traefik.http.routers.erp-chatbot-ui-http.middlewares=erp-chatbot-ui-https
+      - traefik.http.routers.erp-chatbot-ui-http.service=erp-chatbot-ui
+      - traefik.http.middlewares.erp-chatbot-ui-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.erp-chatbot-ui-https.redirectscheme.permanent=true
+
+networks:
+  internal:
+    driver: bridge
+  coolify:
+    external: true
+    name: coolify

@@ -117,3 +117,58 @@ def delete_erpnext_session(user: User) -> None:
             """),
             {"session_id": user.erpnext_session_id, "email": user.email},
         )
+
+
+def save_provider_session(email: str, auth_provider: str) -> str:
+    settings = get_settings()
+    session_id = str(uuid4())
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.jwt_expire_minutes)
+    with get_engine().begin() as connection:
+        connection.execute(text("DELETE FROM app_sessions WHERE expires_at <= NOW()"))
+        connection.execute(
+            text("""
+                INSERT INTO app_sessions (session_id, email, auth_provider, expires_at)
+                VALUES (:session_id, :email, :auth_provider, :expires_at)
+            """),
+            {
+                "session_id": session_id,
+                "email": email,
+                "auth_provider": auth_provider,
+                "expires_at": expires_at,
+            },
+        )
+    return session_id
+
+
+def ensure_provider_session_active(session_id: str, email: str, auth_provider: str) -> None:
+    with get_engine().connect() as connection:
+        active = connection.execute(
+            text("""
+                SELECT 1
+                FROM app_sessions
+                WHERE session_id = :session_id
+                  AND email = :email
+                  AND auth_provider = :auth_provider
+                  AND expires_at > NOW()
+            """),
+            {
+                "session_id": session_id,
+                "email": email,
+                "auth_provider": auth_provider,
+            },
+        ).scalar_one_or_none()
+    if active is None:
+        raise ERPNextSessionError("Your session expired or was revoked. Sign in again.")
+
+
+def delete_provider_session(user: User) -> None:
+    if not user.erpnext_session_id:
+        return
+    with get_engine().begin() as connection:
+        connection.execute(
+            text("""
+                DELETE FROM app_sessions
+                WHERE session_id = :session_id AND email = :email
+            """),
+            {"session_id": user.erpnext_session_id, "email": user.email},
+        )

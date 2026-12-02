@@ -24,6 +24,7 @@ except ImportError:
     from db_manager import render_database_panel
 
 API = os.getenv("RAG_API_URL", "http://localhost:8000").rstrip("/")
+MMOS_PORTAL_URL = os.getenv("MMOS_BASE_URL", "https://m-mines.in").rstrip("/")
 APP_NAME = "M-Mines RAG system"
 LOGO_PATH = Path(__file__).resolve().parent / "assets" / "mines-logo.jpg"
 SUGGESTIONS = (
@@ -613,6 +614,58 @@ def _render_chat_entry(entry: dict[str, Any], key_prefix: str) -> None:
                                 st.caption(f"Audio error: {err}")
 
 
+def _complete_login(body: dict[str, Any]) -> None:
+    st.session_state.token = body["access_token"]
+    st.session_state.user = body["user"]
+    conversation = _new_conversation()
+    st.session_state.conversations = [conversation]
+    st.session_state.active_conversation_id = conversation["id"]
+    st.session_state.page = "chat"
+    st.rerun()
+
+
+def _submit_login(endpoint: str, payload: dict[str, str], rejection_message: str) -> None:
+    try:
+        response = requests.post(f"{API}{endpoint}", json=payload, timeout=30)
+        if response.ok:
+            _complete_login(response.json())
+        elif response.status_code in (401, 403):
+            detail = ""
+            try:
+                detail = response.json().get("detail", "")
+            except ValueError:
+                pass
+            st.error(detail or rejection_message)
+        else:
+            st.error(f"Sign-in failed ({response.status_code}): {response.text}")
+    except requests.RequestException as exc:
+        st.error(f"Cannot reach the RAG API at {API}: {exc}")
+
+
+def _consume_mmos_redirect() -> None:
+    if st.session_state.user:
+        return
+    raw_code = st.query_params.get("mmos_code")
+    code = raw_code[0] if isinstance(raw_code, list) else raw_code
+    if not code:
+        return
+    st.query_params.clear()
+    try:
+        response = requests.post(
+            f"{API}/auth/mmos/redeem",
+            json={"code": code},
+            timeout=15,
+        )
+        if response.ok:
+            _complete_login(response.json())
+        else:
+            st.session_state["mmos_login_error"] = (
+                "MM OS sign-in link expired or was already used. Please launch again from MM OS or sign in below."
+            )
+    except requests.RequestException as exc:
+        st.session_state["mmos_login_error"] = f"Cannot reach the RAG API at {API}: {exc}"
+
+
 def _render_login() -> None:
     with st.sidebar:
         _render_brand()
@@ -624,47 +677,64 @@ def _render_login() -> None:
         with st.container(horizontal_alignment="center"):
             _render_assistant_badge()
             st.title("Welcome back", text_alignment="center")
-            st.caption("Sign in with your ERPNext account to continue.")
+            st.caption("Sign in with MM OS or your ERPNext account to continue.")
             st.caption("ERPNext for live records. Manuals for guidance.")
         st.markdown("<div style='height: 1rem;'></div>", unsafe_allow_html=True)
+        mmos_error = st.session_state.pop("mmos_login_error", None)
+        if mmos_error:
+            st.error(mmos_error)
         with st.container(border=True):
-            with st.form("login", enter_to_submit=False, border=False):
-                email = st.text_input("ERPNext email", autocomplete="email")
-                password = st.text_input(
-                    "ERPNext password",
-                    type="password",
-                    autocomplete="current-password",
+            tab_mmos, tab_erp = st.tabs(["MM OS SSO", "ERPNext Sign in"])
+            with tab_mmos:
+                st.markdown(
+                    f"Sign in on **[MM OS]({MMOS_PORTAL_URL})** (via Google or PIN) and click the **ERP Support** tile to open this assistant automatically."
                 )
-                submitted = st.form_submit_button(
-                    "Sign in",
+                st.caption(
+                    "Note: MM OS blocks external apps from submitting employee PINs directly for security."
+                )
+                st.link_button(
+                    "Open MM OS Portal (SSO)",
+                    MMOS_PORTAL_URL,
                     type="primary",
                     width="stretch",
                 )
-            if submitted:
-                try:
-                    response = requests.post(
-                        f"{API}/auth/login",
-                        json={"email": email, "password": password},
-                        timeout=30,
-                    )
-                    if response.ok:
-                        body = response.json()
-                        st.session_state.token = body["access_token"]
-                        st.session_state.user = body["user"]
-                        conversation = _new_conversation()
-                        st.session_state.conversations = [conversation]
-                        st.session_state.active_conversation_id = conversation["id"]
-                        st.session_state.page = "chat"
-                        st.rerun()
-                    elif response.status_code in (401, 403):
-                        st.error(
-                            "ERPNext rejected the sign-in. Check your email and password, "
-                            "or contact your ERPNext administrator if they are correct."
+                with st.expander("Or paste an MM OS service token"):
+                    with st.form("login-mmos-token", enter_to_submit=False, border=False):
+                        mmos_token = st.text_input(
+                            "MM OS service token",
+                            type="password",
+                            placeholder="eyJ...",
                         )
-                    else:
-                        st.error(f"Sign-in failed ({response.status_code}): {response.text}")
-                except requests.RequestException as exc:
-                    st.error(f"Cannot reach the RAG API at {API}: {exc}")
+                        token_submitted = st.form_submit_button(
+                            "Sign in with MM OS Token",
+                            width="stretch",
+                        )
+                    if token_submitted:
+                        _submit_login(
+                            "/auth/mmos/token",
+                            {"token": mmos_token},
+                            "MM OS rejected the service token. Launch the tile again from MM OS.",
+                        )
+            with tab_erp:
+                with st.form("login-erpnext", enter_to_submit=False, border=False):
+                    email = st.text_input("ERPNext email", autocomplete="email")
+                    password = st.text_input(
+                        "ERPNext password",
+                        type="password",
+                        autocomplete="current-password",
+                    )
+                    erp_submitted = st.form_submit_button(
+                        "Sign in",
+                        type="primary",
+                        width="stretch",
+                    )
+                if erp_submitted:
+                    _submit_login(
+                        "/auth/login",
+                        {"email": email, "password": password},
+                        "ERPNext rejected the sign-in. Check your email and password, "
+                        "or contact your ERPNext administrator if they are correct.",
+                    )
     st.stop()
 
 
@@ -766,6 +836,9 @@ def _render_sidebar() -> None:
         )
 
         with st.expander("Session details", expanded=False):
+            if user.get("auth_provider") == "mmos":
+                emp_label = user.get("employee_code") or user.get("email", "")
+                st.caption(f"Signed in via MM OS ({emp_label})")
             role_labels = user.get("erp_roles") or []
             st.caption(
                 "ERPNext roles at sign-in: "
@@ -1153,6 +1226,7 @@ st.set_page_config(
 )
 _inject_custom_css()
 _initialize_session()
+_consume_mmos_redirect()
 
 if not st.session_state.user:
     _render_login()

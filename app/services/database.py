@@ -58,6 +58,15 @@ def ensure_schema() -> None:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """))
+        connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS app_sessions (
+                session_id TEXT PRIMARY KEY,
+                email TEXT NOT NULL,
+                auth_provider TEXT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """))
 
 
 def reserve_daily_query(email: str) -> tuple[bool, int]:
