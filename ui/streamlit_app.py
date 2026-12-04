@@ -77,9 +77,11 @@ def _inject_custom_css() -> None:
             --user-bubble: #2f2f2f;
         }
 
-        /* Clean transparent header & suppress heading anchor chains */
+        /* Clean compact header & suppress heading anchor chains */
         header[data-testid="stHeader"] {
             background: transparent !important;
+            height: 2.25rem !important;
+            min-height: 2.25rem !important;
         }
         [data-testid="stHeaderActionElements"] {
             display: none !important;
@@ -89,16 +91,18 @@ def _inject_custom_css() -> None:
             display: none;
         }
 
-        /* Main Container - Balanced Centered Workspace */
-        .main {
+        /* Main Container - Crisp Centered Workspace with Minimal Top Margin */
+        .main,
+        [data-testid="stMain"] {
             background-color: var(--bg-main) !important;
         }
+        [data-testid="stMainBlockContainer"],
         .main .block-container {
-            max-width: 840px !important;
-            padding-top: 1.5rem !important;
-            padding-bottom: 6.5rem !important;
-            padding-left: 2.25rem !important;
-            padding-right: 2.25rem !important;
+            max-width: 780px !important;
+            padding-top: 0.5rem !important;
+            padding-bottom: 5.5rem !important;
+            padding-left: 1.75rem !important;
+            padding-right: 1.75rem !important;
         }
 
         /* Center headings cleanly where requested */
@@ -173,52 +177,50 @@ def _inject_custom_css() -> None:
             height: 100% !important;
         }
         div[data-testid="stButton"]:has(button[key*="home-suggestion"]) button {
-            background: linear-gradient(180deg, #2b2b2b 0%, #262626 100%) !important;
-            border: 1px solid #3a3a3a !important;
-            border-radius: 14px !important;
-            padding: 16px 18px !important;
+            background: #2a2a2a !important;
+            border: 1px solid #383838 !important;
+            border-radius: 12px !important;
+            padding: 12px 15px !important;
             color: var(--text-primary) !important;
-            font-size: 0.89rem !important;
+            font-size: 0.87rem !important;
             font-weight: 500 !important;
-            line-height: 1.4 !important;
+            line-height: 1.35 !important;
             text-align: left !important;
             justify-content: flex-start !important;
             align-items: center !important;
-            min-height: 76px !important;
-            box-shadow: 0 3px 10px rgba(0,0,0,0.18) !important;
-            transition: all 0.18s ease !important;
+            min-height: 58px !important;
+            box-shadow: none !important;
+            transition: background 0.15s ease, border-color 0.15s ease !important;
         }
         div[data-testid="stButton"]:has(button[key*="home-suggestion"]) button:hover {
-            background: var(--bg-surface-hover) !important;
-            border-color: rgba(16, 163, 127, 0.55) !important;
-            transform: translateY(-2px);
+            background: #333333 !important;
+            border-color: rgba(16, 163, 127, 0.5) !important;
         }
 
         /* Top Copilot Header Bar */
         .top-copilot-bar {
             display: flex;
             align-items: center;
-            gap: 10px;
-            padding-bottom: 0.65rem;
-            margin-bottom: 0.35rem;
+            gap: 9px;
+            padding: 0.15rem 0;
         }
         .home-hero-wrap {
             text-align: center;
-            max-width: 620px;
-            margin: 0.35rem auto 1.75rem auto;
-            padding: 0 0.75rem;
+            max-width: 560px;
+            margin: 0.35rem auto 1.35rem auto;
+            padding: 0 0.5rem;
         }
         .home-hero-title {
-            font-size: 1.9rem;
+            font-size: 1.65rem;
             font-weight: 600;
             letter-spacing: -0.02em;
             color: #f3f4f6;
-            margin: 0.75rem 0 0.4rem 0;
+            margin: 0.45rem 0 0.3rem 0;
         }
         .home-hero-subtitle {
             color: #9ca3af;
-            font-size: 0.95rem;
-            line-height: 1.5;
+            font-size: 0.9rem;
+            line-height: 1.45;
             margin: 0 auto;
         }
 
@@ -568,12 +570,12 @@ def _render_hero_orb() -> None:
         f'<img src="{data_url}" alt="MiniMines logo" '
         f'style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" />'
         if data_url
-        else '<span style="font-weight: 700; font-size: 1.2rem; color: #ffffff;">MM</span>'
+        else '<span style="font-weight: 700; font-size: 1rem; color: #ffffff;">MM</span>'
     )
     st.markdown(
         f"""
-        <div style="display: flex; align-items: center; justify-content: center; margin-bottom: 0.75rem;">
-            <div style="width: 62px; height: 62px; border-radius: 50%; background: #ffffff; padding: 3px; border: 2px solid rgba(16, 163, 127, 0.55); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 26px rgba(16, 163, 127, 0.25);">
+        <div style="display: flex; align-items: center; justify-content: center; margin-top: 1.25rem; margin-bottom: 0.5rem;">
+            <div style="width: 48px; height: 48px; border-radius: 50%; background: #ffffff; padding: 2px; border: 1.5px solid rgba(16, 163, 127, 0.45); display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);">
                 {inner}
             </div>
         </div>
@@ -1000,10 +1002,8 @@ def _render_chat(conversation: dict[str, Any]) -> None:
         )
         st.session_state.voice_call_mode = voice_call_active
 
-    st.markdown("<hr style='border: none; border-top: 1px solid #2e2e2e; margin: 0 0 1rem 0;' />", unsafe_allow_html=True)
-
     if voice_call_active:
-        voice_avatar_html = _logo_img_html(58) or "🎙️"
+        voice_avatar_html = _logo_img_html(54) or "🎙️"
         st.markdown(
             f"""
             <div class="voice-call-container">
@@ -1018,21 +1018,20 @@ def _render_chat(conversation: dict[str, Any]) -> None:
             unsafe_allow_html=True,
         )
     elif not has_messages:
-        st.markdown("<div style='height: 4vh;'></div>", unsafe_allow_html=True)
         _render_hero_orb()
         st.markdown(
             """
             <div class="home-hero-wrap">
-                <div class="home-hero-title">How can I help with ERPNext today?</div>
+                <div class="home-hero-title">How can I help today?</div>
                 <p class="home-hero-subtitle">
-                    Search live inventory &amp; material requests, follow approved company SOPs, or attach an ERP screenshot to troubleshoot errors step-by-step.
+                    ERPNext workflows, live stock &amp; items, or screenshot troubleshooting.
                 </p>
             </div>
             """,
             unsafe_allow_html=True,
         )
 
-        prompt_cols = st.columns(3, gap="medium")
+        prompt_cols = st.columns(3, gap="small")
         for index, (col, suggestion) in enumerate(zip(prompt_cols, SUGGESTIONS)):
             with col:
                 if st.button(
@@ -1042,7 +1041,7 @@ def _render_chat(conversation: dict[str, Any]) -> None:
                     width="stretch",
                 ):
                     _select_suggestion(suggestion)
-        st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
+        st.markdown("<div style='height: 2rem;'></div>", unsafe_allow_html=True)
 
     if has_messages:
         for index, entry in enumerate(conversation["messages"]):
