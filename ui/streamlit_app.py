@@ -1,3 +1,4 @@
+import base64
 from html import escape
 from io import BytesIO
 import mimetypes
@@ -25,13 +26,33 @@ except ImportError:
 
 API = os.getenv("RAG_API_URL", "http://localhost:8000").rstrip("/")
 MMOS_PORTAL_URL = os.getenv("MMOS_BASE_URL", "https://m-mines.in").rstrip("/")
-APP_NAME = "M-Mines RAG system"
+APP_NAME = "M-Mines ERP Copilot"
 LOGO_PATH = Path(__file__).resolve().parent / "assets" / "mines-logo.jpg"
+ASSISTANT_AVATAR = str(LOGO_PATH) if LOGO_PATH.exists() else None
 SUGGESTIONS = (
     "Search for an item by name",
     "How do I create a Material Request?",
     "How many Item Groups can I access?",
 )
+
+
+@st.cache_data
+def _logo_data_url() -> str:
+    if not LOGO_PATH.exists():
+        return ""
+    encoded = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
+def _logo_img_html(size: int = 20, extra_style: str = "") -> str:
+    data_url = _logo_data_url()
+    if not data_url:
+        return ""
+    return (
+        f'<img src="{data_url}" alt="MiniMines" '
+        f'style="width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;'
+        f'background:#ffffff;padding:1px;display:inline-block;vertical-align:middle;{extra_style}" />'
+    )
 
 
 def _inject_custom_css() -> None:
@@ -56,36 +77,45 @@ def _inject_custom_css() -> None:
             --user-bubble: #2f2f2f;
         }
 
-        /* Clean transparent header */
+        /* Clean transparent header & suppress heading anchor chains */
         header[data-testid="stHeader"] {
             background: transparent !important;
+        }
+        [data-testid="stHeaderActionElements"] {
+            display: none !important;
         }
         #MainMenu, footer {
             visibility: hidden;
             display: none;
         }
 
-        /* Main Container - ChatGPT Centered Column */
+        /* Main Container - Balanced Centered Workspace */
         .main {
             background-color: var(--bg-main) !important;
         }
         .main .block-container {
-            max-width: 780px !important;
-            padding-top: 1.25rem !important;
-            padding-bottom: 7rem !important;
-            padding-left: 1.5rem !important;
-            padding-right: 1.5rem !important;
+            max-width: 840px !important;
+            padding-top: 1.5rem !important;
+            padding-bottom: 6.5rem !important;
+            padding-left: 2.25rem !important;
+            padding-right: 2.25rem !important;
         }
 
-        /* Sidebar - ChatGPT Style */
+        /* Center headings cleanly where requested */
+        div[data-testid="stHeading"] h1 {
+            text-align: center !important;
+            width: 100% !important;
+        }
+
+        /* Sidebar - Clean Operations Navigation */
         section[data-testid="stSidebar"] {
             background-color: var(--bg-sidebar) !important;
             border-right: 1px solid var(--border-subtle) !important;
         }
         section[data-testid="stSidebar"] .block-container {
-            padding-top: 1rem !important;
-            padding-left: 0.85rem !important;
-            padding-right: 0.85rem !important;
+            padding-top: 1.15rem !important;
+            padding-left: 1rem !important;
+            padding-right: 1rem !important;
         }
 
         /* Sidebar Buttons */
@@ -96,10 +126,14 @@ def _inject_custom_css() -> None:
             color: var(--text-primary) !important;
             text-align: left !important;
             justify-content: flex-start !important;
-            padding: 0.5rem 0.75rem !important;
+            padding: 0.55rem 0.85rem !important;
             font-size: 0.88rem !important;
             min-height: 40px !important;
             transition: all 0.15s ease !important;
+        }
+        section[data-testid="stSidebar"] button > div {
+            justify-content: flex-start !important;
+            width: 100% !important;
         }
         section[data-testid="stSidebar"] button:hover {
             background: var(--bg-surface) !important;
@@ -114,6 +148,7 @@ def _inject_custom_css() -> None:
             color: var(--text-primary) !important;
             font-weight: 500 !important;
             border-radius: 12px !important;
+            margin-bottom: 0.35rem !important;
         }
         button[key="new-conversation"]:hover {
             background-color: var(--bg-surface-hover) !important;
@@ -133,25 +168,58 @@ def _inject_custom_css() -> None:
             color: #000000 !important;
         }
 
-        /* Suggestion Buttons on Home */
+        /* Quick Work Suggestion Cards on Home */
+        div[data-testid="stButton"]:has(button[key*="home-suggestion"]) {
+            height: 100% !important;
+        }
         div[data-testid="stButton"]:has(button[key*="home-suggestion"]) button {
-            background: var(--bg-surface) !important;
-            border: 1px solid var(--border-subtle) !important;
-            border-radius: 16px !important;
-            padding: 14px 16px !important;
+            background: linear-gradient(180deg, #2b2b2b 0%, #262626 100%) !important;
+            border: 1px solid #3a3a3a !important;
+            border-radius: 14px !important;
+            padding: 16px 18px !important;
             color: var(--text-primary) !important;
-            font-size: 0.9rem !important;
+            font-size: 0.89rem !important;
             font-weight: 500 !important;
-            line-height: 1.35 !important;
+            line-height: 1.4 !important;
             text-align: left !important;
-            min-height: 56px !important;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.15) !important;
-            transition: all 0.2s ease !important;
+            justify-content: flex-start !important;
+            align-items: center !important;
+            min-height: 76px !important;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.18) !important;
+            transition: all 0.18s ease !important;
         }
         div[data-testid="stButton"]:has(button[key*="home-suggestion"]) button:hover {
             background: var(--bg-surface-hover) !important;
-            border-color: var(--border-hover) !important;
+            border-color: rgba(16, 163, 127, 0.55) !important;
             transform: translateY(-2px);
+        }
+
+        /* Top Copilot Header Bar */
+        .top-copilot-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding-bottom: 0.65rem;
+            margin-bottom: 0.35rem;
+        }
+        .home-hero-wrap {
+            text-align: center;
+            max-width: 620px;
+            margin: 0.35rem auto 1.75rem auto;
+            padding: 0 0.75rem;
+        }
+        .home-hero-title {
+            font-size: 1.9rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+            color: #f3f4f6;
+            margin: 0.75rem 0 0.4rem 0;
+        }
+        .home-hero-subtitle {
+            color: #9ca3af;
+            font-size: 0.95rem;
+            line-height: 1.5;
+            margin: 0 auto;
         }
 
         /* Floating ChatGPT-style Input Bar */
@@ -206,14 +274,17 @@ def _inject_custom_css() -> None:
             line-height: 1.65 !important;
         }
         div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarAssistant"]) div[data-testid="stChatMessageAvatarAssistant"] {
-            background: linear-gradient(135deg, #10a37f 0%, #0d8a6c 100%) !important;
+            background: #ffffff !important;
+            border: 1.5px solid rgba(16, 163, 127, 0.45) !important;
             border-radius: 50% !important;
-            width: 32px !important;
-            height: 32px !important;
+            width: 34px !important;
+            height: 34px !important;
+            padding: 2px !important;
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
-            box-shadow: 0 2px 10px rgba(16, 163, 127, 0.25) !important;
+            box-shadow: 0 2px 10px rgba(16, 163, 127, 0.22) !important;
+            overflow: hidden !important;
         }
 
         /* Disclaimer Caption */
@@ -454,23 +525,36 @@ def _is_previewable_image(image_bytes: bytes, mime_type: str) -> bool:
 
 
 def _render_brand() -> None:
-    with st.container(horizontal=True, vertical_alignment="center"):
-        if LOGO_PATH.exists():
-            st.image(str(LOGO_PATH), width=32, alt="M-Mines logo")
-        st.markdown(
-            """<span style="font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em;">M-Mines</span>  
-<span style="font-size: 0.75rem; color: #8e8ea0;">RAG system</span>""",
-            unsafe_allow_html=True,
-        )
-
-
-def _render_assistant_badge() -> None:
+    logo_html = _logo_img_html(
+        34,
+        "border: 1.5px solid rgba(16, 163, 127, 0.4); box-shadow: 0 2px 8px rgba(0,0,0,0.25); flex-shrink: 0;",
+    )
     st.markdown(
-        """<div style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 9999px; background: rgba(16,163,127,0.12); border: 1px solid rgba(16,163,127,0.3); color: #10a37f; font-size: 0.78rem; font-weight: 500; margin-bottom: 0.75rem;">
-            <span>✨</span> ERPNext Assistant
-        </div>""",
+        f"""
+        <div style="display: flex; align-items: center; gap: 10px; padding: 0.15rem 0 0.35rem 0;">
+            {logo_html}
+            <div style="display: flex; flex-direction: column; line-height: 1.2;">
+                <span style="font-weight: 700; font-size: 1.05rem; letter-spacing: -0.02em; color: #ececec;">M-Mines</span>
+                <span style="font-size: 0.74rem; color: #8e8ea0;">ERP Operations</span>
+            </div>
+        </div>
+        """,
         unsafe_allow_html=True,
     )
+
+
+def _render_assistant_badge(*, centered: bool = False) -> None:
+    logo_html = _logo_img_html(16)
+    wrapper_style = "display: flex; justify-content: center; width: 100%;" if centered else ""
+    badge = (
+        f'<div style="display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; '
+        f'border-radius: 9999px; background: rgba(16,163,127,0.12); border: 1px solid rgba(16,163,127,0.32); '
+        f'color: #10a37f; font-size: 0.78rem; font-weight: 600; margin-bottom: 0.65rem;">'
+        f'{logo_html}<span>MiniMines ERP Copilot</span>'
+        f'</div>'
+    )
+    html = f'<div style="{wrapper_style}">{badge}</div>' if centered else badge
+    st.markdown(html, unsafe_allow_html=True)
 
 
 def _first_name() -> str:
@@ -479,11 +563,18 @@ def _first_name() -> str:
 
 
 def _render_hero_orb() -> None:
+    data_url = _logo_data_url()
+    inner = (
+        f'<img src="{data_url}" alt="MiniMines logo" '
+        f'style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" />'
+        if data_url
+        else '<span style="font-weight: 700; font-size: 1.2rem; color: #ffffff;">MM</span>'
+    )
     st.markdown(
-        """
-        <div style="display: flex; align-items: center; justify-content: center; margin-bottom: 1rem;">
-            <div style="width: 54px; height: 54px; border-radius: 50%; background: linear-gradient(135deg, #10a37f 0%, #064e3b 100%); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 24px rgba(16, 163, 127, 0.28);">
-                <span style="font-size: 26px; color: #ffffff;">✨</span>
+        f"""
+        <div style="display: flex; align-items: center; justify-content: center; margin-bottom: 0.75rem;">
+            <div style="width: 62px; height: 62px; border-radius: 50%; background: #ffffff; padding: 3px; border: 2px solid rgba(16, 163, 127, 0.55); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 26px rgba(16, 163, 127, 0.25);">
+                {inner}
             </div>
         </div>
         """,
@@ -563,7 +654,7 @@ def _format_markdown_steps(text: str) -> str:
 
 
 def _render_chat_entry(entry: dict[str, Any], key_prefix: str) -> None:
-    avatar = "✨" if entry["role"] == "assistant" else None
+    avatar = ASSISTANT_AVATAR if entry["role"] == "assistant" else None
     with st.chat_message(entry["role"], avatar=avatar):
         content = entry["content"]
         if entry["role"] == "assistant":
@@ -639,7 +730,7 @@ def _submit_login(endpoint: str, payload: dict[str, str], rejection_message: str
         else:
             st.error(f"Sign-in failed ({response.status_code}): {response.text}")
     except requests.RequestException as exc:
-        st.error(f"Cannot reach the RAG API at {API}: {exc}")
+        st.error(f"Cannot reach the ERP Support API at {API}: {exc}")
 
 
 def _consume_mmos_redirect() -> None:
@@ -663,23 +754,32 @@ def _consume_mmos_redirect() -> None:
                 "MM OS sign-in link expired or was already used. Please launch again from MM OS or sign in below."
             )
     except requests.RequestException as exc:
-        st.session_state["mmos_login_error"] = f"Cannot reach the RAG API at {API}: {exc}"
+        st.session_state["mmos_login_error"] = f"Cannot reach the ERP Support API at {API}: {exc}"
 
 
 def _render_login() -> None:
     with st.sidebar:
         _render_brand()
-        st.caption("Your ERPNext support workspace")
+        st.caption("Your ERPNext operations workspace")
 
-    login_columns = st.columns([1, 2, 1])
+    login_columns = st.columns([1, 2.2, 1])
     with login_columns[1]:
-        st.markdown("<div style='height: 4vh;'></div>", unsafe_allow_html=True)
-        with st.container(horizontal_alignment="center"):
-            _render_assistant_badge()
-            st.title("Welcome back", text_alignment="center")
-            st.caption("Sign in with MM OS or your ERPNext account to continue.")
-            st.caption("ERPNext for live records. Manuals for guidance.")
-        st.markdown("<div style='height: 1rem;'></div>", unsafe_allow_html=True)
+        st.markdown("<div style='height: 3.5vh;'></div>", unsafe_allow_html=True)
+        _render_assistant_badge(centered=True)
+        st.title("Welcome back", text_alignment="center")
+        st.markdown(
+            """
+            <div style="text-align: center; margin-top: -0.35rem; margin-bottom: 1.35rem;">
+                <p style="color: #b4b4b4; font-size: 0.94rem; margin: 0 0 0.25rem 0;">
+                    Sign in with MM OS or your ERPNext account to continue.
+                </p>
+                <p style="color: #8e8ea0; font-size: 0.82rem; margin: 0;">
+                    Live ERPNext records, SOP workflows, and screenshot troubleshooting.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
         mmos_error = st.session_state.pop("mmos_login_error", None)
         if mmos_error:
             st.error(mmos_error)
@@ -877,15 +977,16 @@ def _render_sidebar() -> None:
 def _render_chat(conversation: dict[str, Any]) -> None:
     has_messages = bool(conversation.get("messages"))
 
-    # Top Control Bar: Mode Toggle & Voice Info
-    col_mode_info, col_mode_toggle = st.columns([2, 1], vertical_alignment="center")
+    # Top Control Bar: Branded Workspace Header & Live Voice Toggle
+    col_mode_info, col_mode_toggle = st.columns([2.2, 1], vertical_alignment="center")
     with col_mode_info:
+        logo_html = _logo_img_html(22)
         st.markdown(
-            """<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 0.5rem;">
-                <span style="font-size: 1.05rem;">✨</span>
-                <span style="font-weight: 600; font-size: 0.95rem; color: #ececec;">ERP Support</span>
-                <span style="font-size: 0.74rem; background: rgba(16,163,127,0.15); color: #10a37f; padding: 2px 8px; border-radius: 9999px; border: 1px solid rgba(16,163,127,0.25);">
-                    Indian Female Voice (Matilda)
+            f"""<div class="top-copilot-bar">
+                {logo_html}
+                <span style="font-weight: 600; font-size: 0.96rem; color: #ececec;">ERP Operations Copilot</span>
+                <span style="font-size: 0.72rem; background: rgba(16,163,127,0.14); color: #10a37f; padding: 2px 9px; border-radius: 9999px; border: 1px solid rgba(16,163,127,0.28);">
+                    Voice Ready · Indian English
                 </span>
             </div>""",
             unsafe_allow_html=True,
@@ -899,11 +1000,14 @@ def _render_chat(conversation: dict[str, Any]) -> None:
         )
         st.session_state.voice_call_mode = voice_call_active
 
+    st.markdown("<hr style='border: none; border-top: 1px solid #2e2e2e; margin: 0 0 1rem 0;' />", unsafe_allow_html=True)
+
     if voice_call_active:
+        voice_avatar_html = _logo_img_html(58) or "🎙️"
         st.markdown(
-            """
+            f"""
             <div class="voice-call-container">
-                <div class="voice-call-avatar">🎙️</div>
+                <div class="voice-call-avatar">{voice_avatar_html}</div>
                 <div class="voice-call-status">🟢 Live Consultation Active</div>
                 <h3 style="margin: 0.25rem 0 0.4rem 0; font-size: 1.25rem; color: #ffffff;">ERP Specialist Live Voice</h3>
                 <p style="font-size: 0.85rem; color: #9ca3af; margin: 0 auto; max-width: 520px;">
@@ -914,17 +1018,19 @@ def _render_chat(conversation: dict[str, Any]) -> None:
             unsafe_allow_html=True,
         )
     elif not has_messages:
-        st.markdown("<div style='height: 6vh;'></div>", unsafe_allow_html=True)
-        with st.container(horizontal_alignment="center"):
-            _render_hero_orb()
-            st.markdown(
-                "<h2 style='text-align: center; margin-bottom: 0.25rem; font-weight: 600; font-size: 1.85rem;'>How can I help you today?</h2>",
-                unsafe_allow_html=True,
-            )
-            st.markdown(
-                "<p style='text-align: center; color: #8e8ea0; font-size: 0.95rem; margin-bottom: 1.75rem;'>Ask about ERPNext processes, live records, and approved manuals.</p>",
-                unsafe_allow_html=True,
-            )
+        st.markdown("<div style='height: 4vh;'></div>", unsafe_allow_html=True)
+        _render_hero_orb()
+        st.markdown(
+            """
+            <div class="home-hero-wrap">
+                <div class="home-hero-title">How can I help with ERPNext today?</div>
+                <p class="home-hero-subtitle">
+                    Search live inventory &amp; material requests, follow approved company SOPs, or attach an ERP screenshot to troubleshoot errors step-by-step.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
         prompt_cols = st.columns(3, gap="medium")
         for index, (col, suggestion) in enumerate(zip(prompt_cols, SUGGESTIONS)):
@@ -936,6 +1042,7 @@ def _render_chat(conversation: dict[str, Any]) -> None:
                     width="stretch",
                 ):
                     _select_suggestion(suggestion)
+        st.markdown("<div style='height: 1.25rem;'></div>", unsafe_allow_html=True)
 
     if has_messages:
         for index, entry in enumerate(conversation["messages"]):
@@ -1030,7 +1137,7 @@ def _render_chat(conversation: dict[str, Any]) -> None:
             user_entry,
             f"chat-{conversation['id']}-current-user",
         )
-        with st.chat_message("assistant", avatar="✨"):
+        with st.chat_message("assistant", avatar=ASSISTANT_AVATAR):
             spinner_msg = (
                 "Preparing Indian female voice reply..."
                 if voice_call_active
@@ -1220,7 +1327,7 @@ def _render_knowledge_page() -> None:
 
 st.set_page_config(
     page_title=APP_NAME,
-    page_icon="✨",
+    page_icon=str(LOGO_PATH) if LOGO_PATH.exists() else None,
     layout="wide",
     initial_sidebar_state="expanded",
 )
