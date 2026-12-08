@@ -27,8 +27,6 @@ except ImportError:
 API = os.getenv("RAG_API_URL", "http://localhost:8000").rstrip("/")
 MMOS_PORTAL_URL = os.getenv("MMOS_BASE_URL", "https://m-mines.in").rstrip("/")
 APP_NAME = "M-Mines ERP Copilot"
-LOGO_PATH = Path(__file__).resolve().parent / "assets" / "mines-logo.jpg"
-ASSISTANT_AVATAR = str(LOGO_PATH) if LOGO_PATH.exists() else None
 SUGGESTIONS = (
     "Search for an item by name",
     "How do I create a Material Request?",
@@ -36,408 +34,34 @@ SUGGESTIONS = (
 )
 
 
-@st.cache_data
-def _logo_data_url() -> str:
-    if not LOGO_PATH.exists():
-        return ""
-    encoded = base64.b64encode(LOGO_PATH.read_bytes()).decode("ascii")
-    return f"data:image/jpeg;base64,{encoded}"
-
-
-def _logo_img_html(size: int = 20, extra_style: str = "") -> str:
-    data_url = _logo_data_url()
-    if not data_url:
-        return ""
-    return (
-        f'<img src="{data_url}" alt="MiniMines" '
-        f'style="width:{size}px;height:{size}px;border-radius:50%;object-fit:cover;'
-        f'background:#ffffff;padding:1px;display:inline-block;vertical-align:middle;{extra_style}" />'
+try:
+    from ui.styles import (
+        ASSISTANT_AVATAR,
+        LOGO_PATH,
+        _inject_custom_css,
+        _logo_data_url,
+        _logo_img_html,
     )
-
-
-def _inject_custom_css() -> None:
-    st.markdown(
-        """
-        <style>
-        /* =========================================================
-           ChatGPT Minimalist Dark Theme & Responsive Styles
-           ========================================================= */
-        :root {
-            --bg-main: #212121;
-            --bg-sidebar: #171717;
-            --bg-surface: #2f2f2f;
-            --bg-surface-hover: #383838;
-            --border-subtle: #303030;
-            --border-hover: #4e4e4e;
-            --text-primary: #ececec;
-            --text-secondary: #b4b4b4;
-            --text-muted: #8e8ea0;
-            --accent-green: #10a37f;
-            --accent-green-hover: #1a7f64;
-            --user-bubble: #2f2f2f;
-        }
-
-        /* Clean compact header & suppress heading anchor chains */
-        header[data-testid="stHeader"] {
-            background: transparent !important;
-            height: 2.25rem !important;
-            min-height: 2.25rem !important;
-        }
-        [data-testid="stHeaderActionElements"] {
-            display: none !important;
-        }
-        #MainMenu, footer {
-            visibility: hidden;
-            display: none;
-        }
-
-        /* Main Container - Crisp Centered Workspace with Minimal Top Margin */
-        .main,
-        [data-testid="stMain"] {
-            background-color: var(--bg-main) !important;
-        }
-        [data-testid="stMainBlockContainer"],
-        .main .block-container {
-            max-width: 780px !important;
-            padding-top: 0.5rem !important;
-            padding-bottom: 5.5rem !important;
-            padding-left: 1.75rem !important;
-            padding-right: 1.75rem !important;
-        }
-
-        /* Center headings cleanly where requested */
-        div[data-testid="stHeading"] h1 {
-            text-align: center !important;
-            width: 100% !important;
-        }
-
-        /* Sidebar - Clean Operations Navigation */
-        section[data-testid="stSidebar"] {
-            background-color: var(--bg-sidebar) !important;
-            border-right: 1px solid var(--border-subtle) !important;
-        }
-        section[data-testid="stSidebar"] .block-container {
-            padding-top: 1.15rem !important;
-            padding-left: 1rem !important;
-            padding-right: 1rem !important;
-        }
-
-        /* Sidebar Buttons */
-        section[data-testid="stSidebar"] button {
-            border-radius: 10px !important;
-            border: 1px solid transparent !important;
-            background: transparent !important;
-            color: var(--text-primary) !important;
-            text-align: left !important;
-            justify-content: flex-start !important;
-            padding: 0.55rem 0.85rem !important;
-            font-size: 0.88rem !important;
-            min-height: 40px !important;
-            transition: all 0.15s ease !important;
-        }
-        section[data-testid="stSidebar"] button > div {
-            justify-content: flex-start !important;
-            width: 100% !important;
-        }
-        section[data-testid="stSidebar"] button:hover {
-            background: var(--bg-surface) !important;
-            border-color: var(--border-subtle) !important;
-        }
-
-        /* New Chat Button */
-        div[data-testid="stSidebar"] div[data-testid="stButton"]:has(button[key="new-conversation"]) button,
-        button[key="new-conversation"] {
-            background-color: var(--bg-surface) !important;
-            border: 1px solid var(--border-subtle) !important;
-            color: var(--text-primary) !important;
-            font-weight: 500 !important;
-            border-radius: 12px !important;
-            margin-bottom: 0.35rem !important;
-        }
-        button[key="new-conversation"]:hover {
-            background-color: var(--bg-surface-hover) !important;
-            border-color: var(--border-hover) !important;
-        }
-
-        /* Primary Action Buttons */
-        button[kind="primary"] {
-            background-color: #ffffff !important;
-            color: #0d0d0d !important;
-            border: none !important;
-            font-weight: 600 !important;
-            border-radius: 10px !important;
-        }
-        button[kind="primary"]:hover {
-            background-color: #e5e5e5 !important;
-            color: #000000 !important;
-        }
-
-        /* Quick Work Suggestion Cards on Home */
-        div[data-testid="stButton"]:has(button[key*="home-suggestion"]) {
-            height: 100% !important;
-        }
-        div[data-testid="stButton"]:has(button[key*="home-suggestion"]) button {
-            background: #2a2a2a !important;
-            border: 1px solid #383838 !important;
-            border-radius: 12px !important;
-            padding: 12px 15px !important;
-            color: var(--text-primary) !important;
-            font-size: 0.87rem !important;
-            font-weight: 500 !important;
-            line-height: 1.35 !important;
-            text-align: left !important;
-            justify-content: flex-start !important;
-            align-items: center !important;
-            min-height: 58px !important;
-            box-shadow: none !important;
-            transition: background 0.15s ease, border-color 0.15s ease !important;
-        }
-        div[data-testid="stButton"]:has(button[key*="home-suggestion"]) button:hover {
-            background: #333333 !important;
-            border-color: rgba(16, 163, 127, 0.5) !important;
-        }
-
-        /* Top Copilot Header Bar */
-        .top-copilot-bar {
-            display: flex;
-            align-items: center;
-            gap: 9px;
-            padding: 0.15rem 0;
-        }
-        .home-hero-wrap {
-            text-align: center;
-            max-width: 560px;
-            margin: 0.35rem auto 1.35rem auto;
-            padding: 0 0.5rem;
-        }
-        .home-hero-title {
-            font-size: 1.65rem;
-            font-weight: 600;
-            letter-spacing: -0.02em;
-            color: #f3f4f6;
-            margin: 0.45rem 0 0.3rem 0;
-        }
-        .home-hero-subtitle {
-            color: #9ca3af;
-            font-size: 0.9rem;
-            line-height: 1.45;
-            margin: 0 auto;
-        }
-
-        /* Floating ChatGPT-style Input Bar */
-        div[data-testid="stChatInput"] {
-            max-width: 780px !important;
-            margin: 0 auto !important;
-            border-radius: 26px !important;
-            border: 1px solid var(--border-subtle) !important;
-            background: var(--bg-surface) !important;
-            box-shadow: 0 8px 30px rgba(0,0,0,0.3) !important;
-            padding: 4px 6px !important;
-        }
-        div[data-testid="stChatInput"]:focus-within {
-            border-color: var(--border-hover) !important;
-        }
-        div[data-testid="stChatInput"] textarea {
-            background: transparent !important;
-            color: var(--text-primary) !important;
-            font-size: 0.95rem !important;
-            caret-color: #ffffff !important;
-        }
-
-        /* Chat Message Layout */
-        div[data-testid="stChatMessage"] {
-            background: transparent !important;
-            border: none !important;
-            padding: 0.75rem 0 !important;
-            gap: 0.85rem !important;
-        }
-
-        /* User Bubble - Sleek dark pill aligned right */
-        div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarUser"]) {
-            background-color: var(--user-bubble) !important;
-            border-radius: 20px !important;
-            padding: 0.75rem 1.25rem !important;
-            margin-left: auto !important;
-            max-width: 80% !important;
-            border: 1px solid var(--border-subtle) !important;
-            color: var(--text-primary) !important;
-        }
-        div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarUser"]) div[data-testid="stChatMessageAvatarUser"] {
-            display: none !important;
-        }
-
-        /* Assistant Message - Full width, clean typography */
-        div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarAssistant"]) {
-            background: transparent !important;
-            border: none !important;
-            padding-left: 0.25rem !important;
-            padding-right: 0.25rem !important;
-            max-width: 100% !important;
-            line-height: 1.65 !important;
-        }
-        div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarAssistant"]) div[data-testid="stChatMessageAvatarAssistant"] {
-            background: #ffffff !important;
-            border: 1.5px solid rgba(16, 163, 127, 0.45) !important;
-            border-radius: 50% !important;
-            width: 34px !important;
-            height: 34px !important;
-            padding: 2px !important;
-            display: flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            box-shadow: 0 2px 10px rgba(16, 163, 127, 0.22) !important;
-            overflow: hidden !important;
-        }
-
-        /* Disclaimer Caption */
-        div[data-testid="stCaptionContainer"] {
-            text-align: center !important;
-            font-size: 0.75rem !important;
-            color: var(--text-muted) !important;
-            line-height: 1.4 !important;
-            margin: 0.5rem auto 0 auto !important;
-            max-width: 780px !important;
-        }
-
-        /* Expander / Sources */
-        div[data-testid="stExpander"] {
-            border: 1px solid var(--border-subtle) !important;
-            border-radius: 12px !important;
-            background: var(--bg-surface) !important;
-            margin-top: 0.5rem !important;
-        }
-        div[data-testid="stExpander"] summary {
-            font-size: 0.84rem !important;
-            color: var(--text-secondary) !important;
-        }
-
-        /* WhatsApp-style Mic & Audio Input */
-        div[data-testid="stAudioInput"] {
-            border: 1px solid var(--border-subtle) !important;
-            border-radius: 20px !important;
-            background: #282828 !important;
-            padding: 4px 10px !important;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.2) !important;
-            max-width: 780px !important;
-            margin: 0.35rem auto !important;
-        }
-
-        /* 1-on-1 Voice Call Card */
-        .voice-call-container {
-            background: linear-gradient(180deg, #1f2937 0%, #111827 100%);
-            border: 1px solid rgba(16, 163, 127, 0.3);
-            border-radius: 24px;
-            padding: 1.5rem;
-            text-align: center;
-            margin-bottom: 1.25rem;
-            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
-        }
-        .voice-call-avatar {
-            width: 64px;
-            height: 64px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, #10a37f 0%, #064e3b 100%);
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 28px;
-            margin-bottom: 0.5rem;
-            box-shadow: 0 0 20px rgba(16, 163, 127, 0.5);
-            animation: pulse-ring 2s infinite;
-        }
-        @keyframes pulse-ring {
-            0% { box-shadow: 0 0 0 0 rgba(16, 163, 127, 0.6); }
-            70% { box-shadow: 0 0 0 14px rgba(16, 163, 127, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(16, 163, 127, 0); }
-        }
-        .voice-call-status {
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            padding: 4px 12px;
-            background: rgba(16, 163, 127, 0.15);
-            border-radius: 9999px;
-            color: #10a37f;
-            font-size: 0.8rem;
-            font-weight: 500;
-            margin-bottom: 0.4rem;
-        }
-
-        /* Sleek User Profile at bottom of sidebar */
-        .user-profile-card {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-            padding: 10px 12px;
-            border-radius: 12px;
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
-            margin-top: 1rem;
-            margin-bottom: 0.5rem;
-        }
-        .user-avatar {
-            width: 34px;
-            height: 34px;
-            border-radius: 50%;
-            background: linear-gradient(135deg, #10a37f, #0d8a6c);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: 600;
-            font-size: 0.9rem;
-            color: #ffffff;
-            flex-shrink: 0;
-        }
-        .user-info {
-            display: flex;
-            flex-direction: column;
-            overflow: hidden;
-        }
-        .user-name {
-            font-weight: 600;
-            font-size: 0.88rem;
-            color: var(--text-primary);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .user-badge {
-            font-size: 0.75rem;
-            color: var(--accent-green);
-        }
-
-        /* =========================================================
-           Device Responsiveness & Mobile Enhancements
-           ========================================================= */
-        @media (max-width: 768px) {
-            .main .block-container {
-                padding-left: 0.85rem !important;
-                padding-right: 0.85rem !important;
-                padding-top: 0.75rem !important;
-                padding-bottom: 5.5rem !important;
-            }
-            div[data-testid="stChatMessage"]:has(div[data-testid="stChatMessageAvatarUser"]) {
-                max-width: 90% !important;
-                padding: 0.75rem 1rem !important;
-            }
-            div[data-testid="stChatInput"] {
-                width: calc(100% - 1.5rem) !important;
-                bottom: 0.5rem !important;
-            }
-            div[data-testid="stButton"]:has(button[key*="home-suggestion"]) button {
-                padding: 12px 14px !important;
-                font-size: 0.86rem !important;
-                min-height: 48px !important;
-            }
-            h1, h2, h3 {
-                font-size: 1.45rem !important;
-            }
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
+    from ui.chat_components import (
+        format_markdown_steps as _format_markdown_steps,
+        render_chat_entry,
+        render_pdf_references as _render_pdf_references,
+        render_source_list as _render_source_list,
     )
-
+except ImportError:
+    from styles import (
+        ASSISTANT_AVATAR,
+        LOGO_PATH,
+        _inject_custom_css,
+        _logo_data_url,
+        _logo_img_html,
+    )
+    from chat_components import (
+        format_markdown_steps as _format_markdown_steps,
+        render_chat_entry,
+        render_pdf_references as _render_pdf_references,
+        render_source_list as _render_source_list,
+    )
 
 def _new_conversation() -> dict[str, Any]:
     return {"id": uuid4().hex, "title": "New conversation", "messages": []}
@@ -584,127 +208,13 @@ def _render_hero_orb() -> None:
     )
 
 
-def _render_source_list(sources: list[dict[str, str]]) -> None:
-    if not sources:
-        st.caption("Sources will appear here after your first answer.")
-        return
-
-    for source in sources:
-        source_name = source["source"]
-        is_live = source_name.startswith("ERPNext ")
-        with st.container(border=True):
-            st.badge(
-                "Live ERPNext" if is_live else "Approved manual",
-                color="blue" if is_live else "green",
-            )
-            st.markdown(f"**{source['title']}**")
-            st.caption(source_name)
-
-
-def _render_pdf_references(entry: dict[str, Any], key_prefix: str) -> None:
-    for index, pdf in enumerate(entry.get("pdf_references", [])):
-        st.download_button(
-            f"Download PDF reference: {pdf['title']}",
-            data=pdf["content"],
-            file_name=pdf["filename"],
-            mime="application/pdf",
-            key=f"{key_prefix}-pdf-{index}",
-        )
-    missing = entry.get("missing_pdf_references", [])
-    if missing:
-        titles = ", ".join(source["title"] for source in missing)
-        st.caption(f"PDF reference not available yet: {titles}")
-
-
-def _format_markdown_steps(text: str) -> str:
-    """Format procedural answers into clear, structured, readable markdown steps."""
-    if not text or not isinstance(text, str):
-        return text
-
-    lines = text.split("\n")
-    formatted_lines: list[str] = []
-
-    for line in lines:
-        stripped = line.strip()
-        step_match = re.match(r"^(\d+)\.\s+(.*)$", stripped)
-        if step_match:
-            num, rest = step_match.groups()
-            # If the step combines an Open/Go to path with an action sentence, split them cleanly
-            combined_path = re.match(
-                r"^(Open\s+[A-Za-z0-9 _-]+(?:\s*>\s*[A-Za-z0-9 _-]+)+)\s+([A-Z].*)$",
-                rest,
-            )
-            if combined_path:
-                path_part = combined_path.group(1).strip()
-                action_part = combined_path.group(2).strip()
-                formatted_lines.append(f"\n{num}. **{path_part}**\n   - {action_part}")
-            elif not rest.startswith("**"):
-                formatted_lines.append(f"\n{num}. **{rest}**\n")
-            else:
-                formatted_lines.append(f"\n{num}. {rest}\n")
-        elif stripped:
-            if stripped.startswith(("- ", "* ")):
-                formatted_lines.append(f"   {stripped}")
-            elif stripped.startswith(("If ", "Use ", "Check ", "Search ", "Select ", "Open ", "Click ", "Ensure ")):
-                formatted_lines.append(f"   - {stripped}")
-            else:
-                formatted_lines.append(f"   {stripped}")
-        else:
-            formatted_lines.append("")
-
-    return "\n".join(formatted_lines).strip()
-
-
 def _render_chat_entry(entry: dict[str, Any], key_prefix: str) -> None:
-    avatar = ASSISTANT_AVATAR if entry["role"] == "assistant" else None
-    with st.chat_message(entry["role"], avatar=avatar):
-        content = entry["content"]
-        if entry["role"] == "assistant":
-            content = _format_markdown_steps(content)
-        st.markdown(content)
-        if entry.get("image_bytes"):
-            if entry.get("image_preview_valid", True):
-                st.image(
-                    entry["image_bytes"],
-                    caption="Attached screenshot",
-                    alt="Screenshot attached to this chat message",
-                    width=320,
-                )
-            else:
-                st.caption("Screenshot preview unavailable; the server will validate it.")
-        sources = entry.get("sources", [])
-        if sources:
-            with st.expander(f"Sources ({len(sources)})"):
-                _render_source_list(sources)
-        if entry["role"] == "assistant":
-            _render_pdf_references(entry, key_prefix)
-            audio_key = f"audio_{key_prefix}"
-            audio_bytes = entry.get("audio_bytes")
-            autoplay = entry.pop("autoplay", False)
-            if audio_bytes:
-                st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
-            elif st.session_state.get(audio_key):
-                st.audio(st.session_state[audio_key], format="audio/mp3")
-            elif entry.get("content"):
-                col_audio, _ = st.columns([1, 3])
-                with col_audio:
-                    if st.button("🔊 Read aloud (Indian Voice)", key=f"btn_{audio_key}", help="Listen in a calm Indian female voice"):
-                        with st.spinner("Generating Indian female voice..."):
-                            try:
-                                tts_res = requests.post(
-                                    f"{API}/chat/tts",
-                                    json={"text": entry["content"][:2000]},
-                                    headers={"Authorization": f"Bearer {st.session_state.token}"},
-                                    timeout=30,
-                                )
-                                if tts_res.ok:
-                                    entry["audio_bytes"] = tts_res.content
-                                    st.session_state[audio_key] = tts_res.content
-                                    st.rerun()
-                                else:
-                                    st.caption("Voice generation unavailable.")
-                            except Exception as err:
-                                st.caption(f"Audio error: {err}")
+    render_chat_entry(
+        entry,
+        key_prefix,
+        api_url=API,
+        assistant_avatar=ASSISTANT_AVATAR,
+    )
 
 
 def _complete_login(body: dict[str, Any]) -> None:
@@ -1162,17 +672,15 @@ def _render_chat(conversation: dict[str, Any]) -> None:
                             timeout=180,
                         )
                     else:
-                        api_question = question
-                        if len(conversation["messages"]) >= 2:
-                            prev_assistant = [m for m in conversation["messages"][:-1] if m.get("role") == "assistant"]
-                            if prev_assistant and re.search(r"\b(solution|fix|that|this|it|resolve|why|how)\b", question, re.IGNORECASE):
-                                last_answer = prev_assistant[-1].get("content", "").strip()
-                                first_line = last_answer.split("\n")[0][:180]
-                                if first_line:
-                                    api_question = f"{question} (Regarding: {first_line})"
+                        history = [
+                            {"role": m["role"], "content": str(m["content"])[:4000]}
+                            for m in conversation["messages"][:-1][-6:]
+                            if m.get("role") in {"user", "assistant"}
+                            and str(m.get("content", "")).strip()
+                        ]
                         response = requests.post(
                             f"{API}/chat",
-                            json={"question": api_question},
+                            json={"question": question, "history": history},
                             headers=headers,
                             timeout=180,
                         )

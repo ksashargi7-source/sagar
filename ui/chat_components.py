@@ -1,0 +1,133 @@
+import re
+from typing import Any
+
+import requests
+import streamlit as st
+
+
+def render_source_list(sources: list[dict[str, str]]) -> None:
+    if not sources:
+        st.caption("Sources will appear here after your first answer.")
+        return
+
+    for source in sources:
+        source_name = source["source"]
+        is_live = source_name.startswith("ERPNext ")
+        with st.container(border=True):
+            st.badge(
+                "Live ERPNext" if is_live else "Approved manual",
+                color="blue" if is_live else "green",
+            )
+            st.markdown(f"**{source['title']}**")
+            st.caption(source_name)
+
+
+def render_pdf_references(entry: dict[str, Any], key_prefix: str) -> None:
+    for index, pdf in enumerate(entry.get("pdf_references", [])):
+        st.download_button(
+            f"Download PDF reference: {pdf['title']}",
+            data=pdf["content"],
+            file_name=pdf["filename"],
+            mime="application/pdf",
+            key=f"{key_prefix}-pdf-{index}",
+        )
+    missing = entry.get("missing_pdf_references", [])
+    if missing:
+        titles = ", ".join(source["title"] for source in missing)
+        st.caption(f"PDF reference not available yet: {titles}")
+
+
+def format_markdown_steps(text: str) -> str:
+    """Format procedural answers into clear, structured, readable markdown steps."""
+    if not text or not isinstance(text, str):
+        return text
+
+    lines = text.split("\n")
+    formatted_lines: list[str] = []
+
+    for line in lines:
+        stripped = line.strip()
+        step_match = re.match(r"^(\d+)\.\s+(.*)$", stripped)
+        if step_match:
+            num, rest = step_match.groups()
+            combined_path = re.match(
+                r"^(Open\s+[A-Za-z0-9 _-]+(?:\s*>\s*[A-Za-z0-9 _-]+)+)\s+([A-Z].*)$",
+                rest,
+            )
+            if combined_path:
+                path_part = combined_path.group(1).strip()
+                action_part = combined_path.group(2).strip()
+                formatted_lines.append(f"\n{num}. **{path_part}**\n   - {action_part}")
+            elif not rest.startswith("**"):
+                formatted_lines.append(f"\n{num}. **{rest}**\n")
+            else:
+                formatted_lines.append(f"\n{num}. {rest}\n")
+        elif stripped:
+            if stripped.startswith(("- ", "* ")):
+                formatted_lines.append(f"   {stripped}")
+            elif stripped.startswith(("If ", "Use ", "Check ", "Search ", "Select ", "Open ", "Click ", "Ensure ")):
+                formatted_lines.append(f"   - {stripped}")
+            else:
+                formatted_lines.append(f"   {stripped}")
+        else:
+            formatted_lines.append("")
+
+    return "\n".join(formatted_lines).strip()
+
+
+def render_chat_entry(
+    entry: dict[str, Any],
+    key_prefix: str,
+    *,
+    api_url: str,
+    assistant_avatar: str | None = None,
+) -> None:
+    avatar = assistant_avatar if entry["role"] == "assistant" else None
+    with st.chat_message(entry["role"], avatar=avatar):
+        content = entry["content"]
+        if entry["role"] == "assistant":
+            content = format_markdown_steps(content)
+        st.markdown(content)
+        if entry.get("image_bytes"):
+            if entry.get("image_preview_valid", True):
+                st.image(
+                    entry["image_bytes"],
+                    caption="Attached screenshot",
+                    alt="Screenshot attached to this chat message",
+                    width=320,
+                )
+            else:
+                st.caption("Screenshot preview unavailable; the server will validate it.")
+        sources = entry.get("sources", [])
+        if sources:
+            with st.expander(f"Sources ({len(sources)})"):
+                render_source_list(sources)
+        if entry["role"] == "assistant":
+            render_pdf_references(entry, key_prefix)
+            audio_key = f"audio_{key_prefix}"
+            audio_bytes = entry.get("audio_bytes")
+            autoplay = entry.pop("autoplay", False)
+            if audio_bytes:
+                st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
+            elif st.session_state.get(audio_key):
+                st.audio(st.session_state[audio_key], format="audio/mp3")
+            elif entry.get("content"):
+                col_audio, _ = st.columns([1, 3])
+                with col_audio:
+                    if st.button("🔊 Read aloud (Indian Voice)", key=f"btn_{audio_key}", help="Listen in a calm Indian female voice"):
+                        with st.spinner("Generating Indian female voice..."):
+                            try:
+                                tts_res = requests.post(
+                                    f"{api_url}/chat/tts",
+                                    json={"text": entry["content"][:2000]},
+                                    headers={"Authorization": f"Bearer {st.session_state.token}"},
+                                    timeout=30,
+                                )
+                                if tts_res.ok:
+                                    entry["audio_bytes"] = tts_res.content
+                                    st.session_state[audio_key] = tts_res.content
+                                    st.rerun()
+                                else:
+                                    st.caption("Voice generation unavailable.")
+                            except Exception as err:
+                                st.caption(f"Audio error: {err}")
