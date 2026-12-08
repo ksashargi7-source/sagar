@@ -273,13 +273,33 @@ def _inject_custom_css() -> None:
         /* Expander / Sources */
         div[data-testid="stExpander"] {
             border: 1px solid var(--border-subtle) !important;
-            border-radius: 12px !important;
+            border-radius: 10px !important;
             background: var(--bg-surface) !important;
-            margin-top: 0.5rem !important;
+            margin-top: 0.45rem !important;
         }
         div[data-testid="stExpander"] summary {
-            font-size: 0.84rem !important;
+            font-size: 0.8rem !important;
+            padding: 0.4rem 0.75rem !important;
             color: var(--text-secondary) !important;
+        }
+        div[data-testid="stExpander"] div[data-testid="stDownloadButton"] button {
+            padding: 0.28rem 0.7rem !important;
+            font-size: 0.78rem !important;
+            min-height: 30px !important;
+            border-radius: 8px !important;
+        }
+        div[data-testid="stAudio"] {
+            max-width: 340px !important;
+            margin-top: 0.35rem !important;
+        }
+        div[data-testid="stButton"]:has(button[key*="btn_audio_"]) button {
+            padding: 0.28rem 0.85rem !important;
+            font-size: 0.8rem !important;
+            min-height: 32px !important;
+            border-radius: 9999px !important;
+            background: rgba(16, 163, 127, 0.12) !important;
+            border: 1px solid rgba(16, 163, 127, 0.35) !important;
+            color: #e5e7eb !important;
         }
 
         /* WhatsApp-style Mic & Audio Input */

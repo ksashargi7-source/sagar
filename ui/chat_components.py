@@ -23,14 +23,17 @@ def render_source_list(sources: list[dict[str, str]]) -> None:
 
 
 def render_pdf_references(entry: dict[str, Any], key_prefix: str) -> None:
-    for index, pdf in enumerate(entry.get("pdf_references", [])):
-        st.download_button(
-            f"Download PDF reference: {pdf['title']}",
-            data=pdf["content"],
-            file_name=pdf["filename"],
-            mime="application/pdf",
-            key=f"{key_prefix}-pdf-{index}",
-        )
+    pdfs = entry.get("pdf_references", [])
+    if pdfs:
+        st.caption("PDF References")
+        for index, pdf in enumerate(pdfs):
+            st.download_button(
+                f"📄 {pdf['title']} (.pdf)",
+                data=pdf["content"],
+                file_name=pdf["filename"],
+                mime="application/pdf",
+                key=f"{key_prefix}-pdf-{index}",
+            )
     missing = entry.get("missing_pdf_references", [])
     if missing:
         titles = ", ".join(source["title"] for source in missing)
@@ -114,35 +117,39 @@ def render_chat_entry(
             else:
                 st.caption("Screenshot preview unavailable; the server will validate it.")
         sources = entry.get("sources", [])
-        if sources:
-            with st.expander(f"Sources ({len(sources)})"):
-                render_source_list(sources)
+        has_pdfs = entry["role"] == "assistant" and (
+            entry.get("pdf_references") or entry.get("missing_pdf_references")
+        )
+        if sources or has_pdfs:
+            label = f"Sources ({len(sources)})" if sources else "References"
+            with st.expander(label):
+                if sources:
+                    render_source_list(sources)
+                if has_pdfs:
+                    render_pdf_references(entry, key_prefix)
         if entry["role"] == "assistant":
-            render_pdf_references(entry, key_prefix)
             audio_key = f"audio_{key_prefix}"
-            audio_bytes = entry.get("audio_bytes")
-            autoplay = entry.pop("autoplay", False)
+            autoplay_key = f"autoplay_{audio_key}"
+            audio_bytes = entry.get("audio_bytes") or st.session_state.get(audio_key)
+            autoplay = bool(st.session_state.pop(autoplay_key, False) or entry.pop("autoplay", False))
             if audio_bytes:
                 st.audio(audio_bytes, format="audio/mp3", autoplay=autoplay)
-            elif st.session_state.get(audio_key):
-                st.audio(st.session_state[audio_key], format="audio/mp3")
             elif entry.get("content"):
-                col_audio, _ = st.columns([1, 3])
-                with col_audio:
-                    if st.button("🔊 Read aloud (Indian Voice)", key=f"btn_{audio_key}", help="Listen in a calm Indian female voice"):
-                        with st.spinner("Generating Indian female voice..."):
-                            try:
-                                tts_res = requests.post(
-                                    f"{api_url}/chat/tts",
-                                    json={"text": entry["content"][:2000]},
-                                    headers={"Authorization": f"Bearer {st.session_state.token}"},
-                                    timeout=30,
-                                )
-                                if tts_res.ok:
-                                    entry["audio_bytes"] = tts_res.content
-                                    st.session_state[audio_key] = tts_res.content
-                                    st.rerun()
-                                else:
-                                    st.caption("Voice generation unavailable.")
-                            except Exception as err:
-                                st.caption(f"Audio error: {err}")
+                if st.button("🔊 Listen", key=f"btn_{audio_key}", help="Read this answer aloud"):
+                    with st.spinner("Preparing audio..."):
+                        try:
+                            tts_res = requests.post(
+                                f"{api_url}/chat/tts",
+                                json={"text": entry["content"][:2000]},
+                                headers={"Authorization": f"Bearer {st.session_state.token}"},
+                                timeout=30,
+                            )
+                            if tts_res.ok:
+                                entry["audio_bytes"] = tts_res.content
+                                st.session_state[audio_key] = tts_res.content
+                                st.session_state[autoplay_key] = True
+                                st.rerun()
+                            else:
+                                st.caption("Voice playback unavailable.")
+                        except Exception as err:
+                            st.caption(f"Audio error: {err}")
