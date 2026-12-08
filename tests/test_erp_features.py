@@ -229,3 +229,21 @@ def test_stt_sanitizes_elevenlabs_errors_and_chat_forwards_history(monkeypatch):
         assert "headers" not in stt_res.text
     finally:
         app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_format_markdown_steps_preserves_menu_paths_and_sections():
+    from ui.chat_components import format_markdown_steps
+
+    raw = (
+        "### Purchase Material Request\n"
+        "1. Open Stock > Material Request > Add Material Request.\n"
+        "2. Set the purpose to Purchase.\n"
+        "### Material Transfer\n"
+        "1. Open Stock > Material Request > Add Material Request.\n"
+        "2. Set the purpose to Material Transfer."
+    )
+    formatted = format_markdown_steps(raw)
+    assert "Add Material Request." in formatted
+    assert "\n   - Request." not in formatted
+    assert "### Purchase Material Request" in formatted
+    assert "### Material Transfer" in formatted

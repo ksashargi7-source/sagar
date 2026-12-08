@@ -38,7 +38,7 @@ def render_pdf_references(entry: dict[str, Any], key_prefix: str) -> None:
 
 
 def format_markdown_steps(text: str) -> str:
-    """Format procedural answers into clear, structured, readable markdown steps."""
+    """Format procedural answers into clear sections and readable numbered steps."""
     if not text or not isinstance(text, str):
         return text
 
@@ -47,30 +47,45 @@ def format_markdown_steps(text: str) -> str:
 
     for line in lines:
         stripped = line.strip()
+        if not stripped:
+            formatted_lines.append("")
+            continue
+
+        # Preserve section headings at top level with clean spacing
+        if re.match(r"^#{1,4}\s+", stripped) or (
+            stripped.startswith("**")
+            and stripped.endswith("**")
+            and not re.match(r"^\d+\.", stripped)
+        ):
+            formatted_lines.append(f"\n{stripped}\n")
+            continue
+
         step_match = re.match(r"^(\d+)\.\s+(.*)$", stripped)
         if step_match:
             num, rest = step_match.groups()
-            combined_path = re.match(
-                r"^(Open\s+[A-Za-z0-9 _-]+(?:\s*>\s*[A-Za-z0-9 _-]+)+)\s+([A-Z].*)$",
+            # Only split when a complete sentence ends with '.' or ':' before the next sentence
+            sentence_split = re.match(
+                r"^((?:Open|Go to|Navigate to)\s+[^.:\n]+[.:])\s+([A-Z].*)$",
                 rest,
             )
-            if combined_path:
-                path_part = combined_path.group(1).strip()
-                action_part = combined_path.group(2).strip()
-                formatted_lines.append(f"\n{num}. **{path_part}**\n   - {action_part}")
+            if sentence_split:
+                path_part = sentence_split.group(1).strip()
+                action_part = sentence_split.group(2).strip()
+                if not path_part.startswith("**"):
+                    path_part = f"**{path_part}**"
+                formatted_lines.append(f"\n{num}. {path_part}\n   - {action_part}")
             elif not rest.startswith("**"):
-                formatted_lines.append(f"\n{num}. **{rest}**\n")
+                formatted_lines.append(f"\n{num}. **{rest}**")
             else:
-                formatted_lines.append(f"\n{num}. {rest}\n")
-        elif stripped:
-            if stripped.startswith(("- ", "* ")):
-                formatted_lines.append(f"   {stripped}")
-            elif stripped.startswith(("If ", "Use ", "Check ", "Search ", "Select ", "Open ", "Click ", "Ensure ")):
-                formatted_lines.append(f"   - {stripped}")
-            else:
-                formatted_lines.append(f"   {stripped}")
+                formatted_lines.append(f"\n{num}. {rest}")
+        elif stripped.startswith(("- ", "* ")):
+            formatted_lines.append(f"   {stripped}")
+        elif stripped.startswith(("> ", "---", "|")):
+            formatted_lines.append(stripped)
+        elif stripped.startswith(("If ", "Use ", "Check ", "Search ", "Select ", "Open ", "Click ", "Ensure ")):
+            formatted_lines.append(f"   - {stripped}")
         else:
-            formatted_lines.append("")
+            formatted_lines.append(stripped)
 
     return "\n".join(formatted_lines).strip()
 
