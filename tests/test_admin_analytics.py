@@ -54,6 +54,14 @@ def test_admin_authorization_blocks_non_admin_and_allows_tier1(monkeypatch):
     monkeypatch.setattr("app.routers.admin_router.get_struggles", lambda **_kw: [])
     monkeypatch.setattr("app.routers.admin_router.get_top_sources", lambda **_kw: [])
     monkeypatch.setattr("app.routers.admin_router.get_users_summary", lambda **_kw: [])
+    monkeypatch.setattr(
+        "app.routers.admin_router.get_user_queries",
+        lambda **_kw: [{"user_email": "buyer@m-mines.com", "question": "Show PO", "outcome": "answered"}],
+    )
+    monkeypatch.setattr(
+        "app.routers.admin_router.get_storage_stats",
+        lambda: {"query_logs_rows": 10, "query_logs_size": "32 kB", "document_chunks_size": "2 MB", "total_db_size": "12 MB", "retention_days": 90},
+    )
 
     client = TestClient(app)
 
@@ -82,6 +90,7 @@ def test_admin_controls_and_csv_export(monkeypatch):
     monkeypatch.setattr("app.routers.admin_router.set_user_quota", lambda *args: calls.append(("quota", args)))
     monkeypatch.setattr("app.routers.admin_router.reset_user_daily_usage", lambda *args: calls.append(("reset", args)))
     monkeypatch.setattr("app.routers.admin_router.revoke_user_sessions", lambda *args: 2)
+    monkeypatch.setattr("app.routers.admin_router.prune_old_query_logs", lambda days: 7)
 
     app.dependency_overrides[get_current_user] = _admin_user
     try:
@@ -101,6 +110,9 @@ def test_admin_controls_and_csv_export(monkeypatch):
         r4 = client.post("/admin/controls/session/revoke", json={"email": "buyer@m-mines.com"})
         assert r4.status_code == 200
         assert r4.json()["revoked_sessions"] == 2
+        r5 = client.post("/admin/controls/logs/prune", json={"retention_days": 60})
+        assert r5.status_code == 200
+        assert r5.json()["deleted_rows"] == 7
         assert len(calls) == 3
     finally:
         app.dependency_overrides.pop(get_current_user, None)

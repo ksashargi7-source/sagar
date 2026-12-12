@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import random
 import re
 from typing import Any
 
@@ -89,7 +90,7 @@ def log_query_event(
                     "department": user.department or "Unassigned",
                     "auth_provider": user.auth_provider or "erpnext",
                     "authority_level": int(user.authority_level),
-                    "question": safe_q,
+                    "question": safe_q[:1000],
                     "normalized_query": norm_q,
                     "route_type": route_type,
                     "target_doctype": target_doctype,
@@ -101,6 +102,12 @@ def log_query_event(
                     "has_image": bool(has_image),
                 },
             )
+            retention_days = get_settings().query_log_retention_days
+            if retention_days > 0 and random.random() < 0.02:
+                conn.execute(
+                    text("DELETE FROM query_logs WHERE created_at < NOW() - (:days * INTERVAL '1 day')"),
+                    {"days": retention_days},
+                )
     except Exception:
         # Telemetry must never interrupt end-user chat responses.
         return
@@ -500,3 +507,90 @@ def revoke_user_sessions(email: str) -> int:
         r1 = conn.execute(text("DELETE FROM app_sessions WHERE email = :email"), {"email": email})
         r2 = conn.execute(text("DELETE FROM erpnext_sessions WHERE email = :email"), {"email": email})
         return int((r1.rowcount or 0) + (r2.rowcount or 0))
+
+
+def get_user_queries(
+    days: int = 30,
+    user_email: str | None = None,
+    outcome: str | None = None,
+    limit: int = 100,
+    department: str | None = None,
+    auth_provider: str | None = None,
+) -> list[dict[str, Any]]:
+    where_sql, params = _build_where(days, department, auth_provider)
+    clauses = [where_sql]
+    if user_email and user_email != "All":
+        clauses.append("user_email = :user_email")
+        params["user_email"] = user_email
+    if outcome == "struggles":
+        clauses.append("outcome <> 'answered'")
+    elif outcome and outcome != "All":
+        clauses.append("outcome = :outcome")
+        params["outcome"] = outcome
+    params["limit"] = max(1, min(int(limit), 500))
+    final_where = " AND ".join(clauses)
+    with get_engine().connect() as conn:
+        rows = conn.execute(
+            text(f"""
+                SELECT
+                    id,
+                    created_at,
+                    user_email,
+                    user_name,
+                    employee_code,
+                    department,
+                    auth_provider,
+                    question,
+                    route_type,
+                    target_doctype,
+                    outcome,
+                    top_source,
+                    latency_ms,
+                    has_image
+                FROM query_logs
+                WHERE {final_where}
+                ORDER BY created_at DESC
+                LIMIT :limit
+            """),
+            params,
+        ).mappings().all()
+    return [
+        {**dict(r), "created_at": r["created_at"].isoformat() if r["created_at"] else ""}
+        for r in rows
+    ]
+
+
+def get_storage_stats() -> dict[str, Any]:
+    retention_days = get_settings().query_log_retention_days
+    with get_engine().connect() as conn:
+        row = conn.execute(
+            text("""
+                SELECT
+                    (SELECT COUNT(*)::int FROM query_logs) AS query_logs_rows,
+                    (SELECT MIN(created_at) FROM query_logs) AS oldest_log_at,
+                    pg_size_pretty(pg_total_relation_size('query_logs')) AS query_logs_size,
+                    pg_size_pretty(pg_total_relation_size('document_chunks')) AS document_chunks_size,
+                    pg_size_pretty(pg_database_size(current_database())) AS total_db_size
+            """)
+        ).mappings().one()
+    return {
+        "query_logs_rows": row["query_logs_rows"] or 0,
+        "oldest_log_at": row["oldest_log_at"].isoformat() if row["oldest_log_at"] else "",
+        "query_logs_size": row["query_logs_size"] or "0 bytes",
+        "document_chunks_size": row["document_chunks_size"] or "0 bytes",
+        "total_db_size": row["total_db_size"] or "0 bytes",
+        "retention_days": retention_days,
+    }
+
+
+def prune_old_query_logs(retention_days: int) -> int:
+    days = max(0, min(int(retention_days), 3650))
+    with get_engine().begin() as conn:
+        if days == 0:
+            res = conn.execute(text("DELETE FROM query_logs"))
+        else:
+            res = conn.execute(
+                text("DELETE FROM query_logs WHERE created_at < NOW() - (:days * INTERVAL '1 day')"),
+                {"days": days},
+            )
+        return int(res.rowcount or 0)

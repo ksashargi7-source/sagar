@@ -118,8 +118,8 @@ def render_admin_dashboard() -> None:
     k4.metric("Struggle / Gap Rate", f"{overview.get('struggle_rate', 0.0)}%")
     k5.metric("Avg Latency", f"{overview.get('avg_latency_ms', 0)} ms")
 
-    tab_overview, tab_repeated, tab_struggles, tab_controls = st.tabs(
-        ["Overview", "Repeated Queries", "Struggle & Gap Radar", "Users & Controls"]
+    tab_overview, tab_user_queries, tab_repeated, tab_struggles, tab_controls = st.tabs(
+        ["Overview", "User Queries", "Repeated Queries", "Struggle & Gap Radar", "Users & Controls"]
     )
 
     with tab_overview:
@@ -189,6 +189,56 @@ def render_admin_dashboard() -> None:
                 st.altair_chart(dept_chart, use_container_width=True)
             else:
                 st.caption("No department breakdown yet.")
+
+    with tab_user_queries:
+        st.subheader("Individual User Query Log")
+        st.caption("Exact questions searched by each user in the selected window.")
+        raw_queries = data.get("user_queries", [])
+        if raw_queries:
+            uq_df = pd.DataFrame(raw_queries)
+            f1, f2, f3 = st.columns([1.4, 1.1, 1.5])
+            with f1:
+                user_choices = ["All"] + sorted(uq_df["user_email"].dropna().unique().tolist())
+                selected_user = st.selectbox("Filter by User", user_choices, key="uq_user_filter")
+            with f2:
+                outcome_choices = ["All", "answered", "struggles"] + sorted(
+                    [o for o in uq_df["outcome"].dropna().unique().tolist() if o != "answered"]
+                )
+                selected_outcome = st.selectbox("Filter by Outcome", outcome_choices, key="uq_outcome_filter")
+            with f3:
+                keyword = st.text_input("Search question text", placeholder="e.g. purchase order, stock...", key="uq_kw_filter")
+
+            filtered = uq_df.copy()
+            if selected_user != "All":
+                filtered = filtered[filtered["user_email"] == selected_user]
+            if selected_outcome == "struggles":
+                filtered = filtered[filtered["outcome"] != "answered"]
+            elif selected_outcome != "All":
+                filtered = filtered[filtered["outcome"] == selected_outcome]
+            if keyword.strip():
+                filtered = filtered[filtered["question"].str.contains(keyword.strip(), case=False, na=False)]
+
+            st.caption(f"Showing {len(filtered)} query log(s)")
+            st.dataframe(
+                filtered[
+                    [
+                        "created_at",
+                        "user_email",
+                        "user_name",
+                        "department",
+                        "question",
+                        "outcome",
+                        "route_type",
+                        "target_doctype",
+                        "top_source",
+                        "latency_ms",
+                    ]
+                ],
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("No individual user queries recorded yet.")
 
     with tab_repeated:
         top_queries = data.get("top_queries", [])
@@ -366,3 +416,31 @@ def render_admin_dashboard() -> None:
                         st.error(f"Failed to revoke sessions: {exc}")
         else:
             st.info("No active users recorded yet for this window.")
+
+        st.divider()
+        st.subheader("Storage & Log Retention")
+        storage = data.get("storage", {})
+        s1, s2, s3, s4 = st.columns(4)
+        s1.metric("Query Log Rows", storage.get("query_logs_rows", 0))
+        s2.metric("Query Logs Size", storage.get("query_logs_size", "N/A"))
+        s3.metric("Knowledge Chunks Size", storage.get("document_chunks_size", "N/A"))
+        s4.metric("Total DB Size", storage.get("total_db_size", "N/A"))
+
+        p1, p2 = st.columns([1.2, 1])
+        with p1:
+            prune_days = st.number_input(
+                "Prune query logs older than (days)",
+                min_value=1,
+                max_value=365,
+                value=int(storage.get("retention_days", 90) or 90),
+                help="Auto-retention cleans logs older than the configured retention period; use this to prune manually anytime.",
+            )
+        with p2:
+            st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
+            if st.button("Prune Old Logs", use_container_width=True):
+                try:
+                    res = _post_control("/admin/controls/logs/prune", {"retention_days": int(prune_days)})
+                    st.success(f"Pruned {res.get('deleted_rows', 0)} old query log row(s).")
+                    st.rerun()
+                except requests.RequestException as exc:
+                    st.error(f"Could not prune logs: {exc}")

@@ -102,6 +102,10 @@ def ensure_schema() -> None:
             ON query_logs (outcome)
         """))
         connection.execute(text("""
+            CREATE INDEX IF NOT EXISTS query_logs_user_created_idx
+            ON query_logs (user_email, created_at DESC)
+        """))
+        connection.execute(text("""
             CREATE TABLE IF NOT EXISTS admin_query_resolutions (
                 normalized_query TEXT PRIMARY KEY,
                 status TEXT NOT NULL DEFAULT 'open',
