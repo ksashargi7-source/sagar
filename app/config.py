@@ -45,7 +45,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/erpnext_support"
     daily_query_limit: int = 50
-    admin_emails: list[str] = Field(default_factory=list)
+    admin_emails: list[str] = Field(default_factory=lambda: ["itadmin@m-mines.com"])
 
     jwt_secret: str = "local-development-only-change-this"
     jwt_algorithm: str = "HS256"

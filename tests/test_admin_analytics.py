@@ -132,3 +132,15 @@ def test_chat_logs_query_telemetry(monkeypatch):
         assert logged[0]["outcome"] == "live_not_found"
     finally:
         app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_itadmin_email_has_admin_access_regardless_of_tier():
+    itadmin = User(
+        email="itadmin@m-mines.com",
+        full_name="IT Admin",
+        authority_level=3,
+        erp_roles=["System Manager"],
+        department="IT",
+        auth_provider="mmos_sso",
+    )
+    assert analytics.is_admin_user(itadmin) is True

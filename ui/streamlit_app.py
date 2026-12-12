@@ -19,6 +19,8 @@ import requests
 import streamlit as st
 from PIL import Image, UnidentifiedImageError
 
+from app.config import get_settings
+
 try:
     from ui.admin_dashboard import render_admin_dashboard
     from ui.db_manager import render_database_panel
@@ -388,7 +390,13 @@ def _render_sidebar() -> None:
             ("history", "History", ":material/history:"),
             ("database", "Database", ":material/database:"),
         ]
-        if (st.session_state.user or {}).get("authority_level") == 1:
+        current_user = st.session_state.user or {}
+        admin_emails = {e.strip().lower() for e in get_settings().admin_emails if e.strip()}
+        is_admin = (
+            current_user.get("authority_level") == 1
+            or str(current_user.get("email") or "").strip().lower() in admin_emails
+        )
+        if is_admin:
             nav_items.append(("analytics", "Analytics", ":material/analytics:"))
         navigation = tuple(nav_items)
         for row_start in range(0, len(navigation), 2):
