@@ -1,5 +1,6 @@
 import base64
 from io import BytesIO
+import time
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import StreamingResponse
@@ -9,6 +10,7 @@ from pydantic import BaseModel, Field
 from ..auth.jwt import get_current_user
 from ..auth.models import User
 from ..config import get_settings
+from ..services.analytics import log_query_event
 from ..services.database import reserve_daily_query
 from ..services.erpnext_live import ERPNextLiveError, ERPNextPermissionError
 from ..services.erpnext_sessions import ERPNextSessionError
@@ -102,6 +104,7 @@ def _run_chat(
             status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"Daily query quota reached ({get_settings().daily_query_limit}).",
         )
+    started = time.perf_counter()
     try:
         kwargs: dict = {}
         if image_data_url is not None:
@@ -110,13 +113,63 @@ def _run_chat(
             kwargs["history"] = history
         result = answer_question(user, question, **kwargs)
     except ERPNextSessionError as exc:
+        log_query_event(
+            user=user,
+            question=question,
+            route_type="live_erp",
+            outcome="erp_unavailable",
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            has_image=image_data_url is not None,
+        )
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     except ERPNextPermissionError as exc:
+        log_query_event(
+            user=user,
+            question=question,
+            route_type="live_erp",
+            outcome="erp_unavailable",
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            has_image=image_data_url is not None,
+        )
         raise HTTPException(status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except ERPNextLiveError as exc:
+        log_query_event(
+            user=user,
+            question=question,
+            route_type="live_erp",
+            outcome="erp_unavailable",
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            has_image=image_data_url is not None,
+        )
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     except RuntimeError as exc:
+        log_query_event(
+            user=user,
+            question=question,
+            route_type="image_rag" if image_data_url else "manual_rag",
+            outcome="llm_error",
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            has_image=image_data_url is not None,
+        )
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+    top_source = str(result.sources[0].get("source", "")) if result.sources else ""
+    top_score = result.sources[0].get("score") if result.sources else None
+    route_type = getattr(result, "route_type", "image_rag" if image_data_url else "manual_rag")
+    target_doctype = getattr(result, "target_doctype", "")
+    outcome = getattr(result, "outcome", "guardrail_blocked" if result.blocked else "answered")
+    log_query_event(
+        user=user,
+        question=question,
+        route_type=route_type,
+        target_doctype=target_doctype,
+        outcome=outcome,
+        source_count=len(result.sources),
+        top_source=top_source,
+        top_score=float(top_score) if isinstance(top_score, (int, float)) else None,
+        latency_ms=int((time.perf_counter() - started) * 1000),
+        has_image=image_data_url is not None,
+    )
     return ChatResponse(answer=result.answer, sources=result.sources, blocked=result.blocked)
 
 

@@ -22,6 +22,9 @@ class ChatAnswer:
     answer: str
     sources: list[dict]
     blocked: bool = False
+    route_type: str = "manual_rag"
+    target_doctype: str = ""
+    outcome: str = "answered"
 
 
 def _format_chunk(chunk: RetrievedChunk) -> str:
@@ -307,7 +310,13 @@ def answer_question(
     check = guardrails.check_input(question)
     if not check.allowed:
         log_event("blocked_input", user=user.email, reason=check.reason)
-        return ChatAnswer(check.reason or "Request blocked.", [], blocked=True)
+        return ChatAnswer(
+            check.reason or "Request blocked.",
+            [],
+            blocked=True,
+            route_type="blocked",
+            outcome="guardrail_blocked",
+        )
 
     write_request = guardrails.is_write_action_request(question)
     status_count = None if write_request else guardrails.live_status_count_target(question)
@@ -324,7 +333,12 @@ def answer_question(
             count_scope,
             question,
         )
-        return ChatAnswer(answer, [])
+        return ChatAnswer(
+            answer,
+            [],
+            route_type="live_erp",
+            outcome="clarification",
+        )
 
     complete_count_doctype = (
         count_scope if count_scope in LIVE_SEARCH_FIELDS else None
@@ -347,7 +361,12 @@ def answer_question(
             user=user.email,
             reason="underspecified_live_erp_request",
         )
-        return ChatAnswer(guardrails.LIVE_ERP_CLARIFICATION, [])
+        return ChatAnswer(
+            guardrails.LIVE_ERP_CLARIFICATION,
+            [],
+            route_type="clarification",
+            outcome="clarification",
+        )
 
     if live_doctype is not None:
         live_records = {doctype: [] for doctype in LIVE_SEARCH_FIELDS}
@@ -387,7 +406,22 @@ def answer_question(
         live_answer, live_sources = _build_live_section(
             user, live_records, live_warnings, count_scope, question
         )
-        return ChatAnswer(live_answer, live_sources)
+        live_outcome = "answered"
+        if live_warnings:
+            warning_text = " ".join(live_warnings.values())
+            if "Which " in warning_text or "linked corporate ERPNext email" in warning_text:
+                live_outcome = "clarification"
+            else:
+                live_outcome = "erp_unavailable"
+        elif "No matching " in live_answer:
+            live_outcome = "live_not_found"
+        return ChatAnswer(
+            live_answer,
+            live_sources,
+            route_type="live_erp",
+            target_doctype=live_doctype,
+            outcome=live_outcome,
+        )
 
     chunks = secure_search(user, question)
     log_event(
@@ -405,8 +439,15 @@ def answer_question(
             image_data_url=image_data_url,
             history=history,
         )
+        outcome = "write_blocked" if write_request else "answered"
     else:
         answer = "I don't have enough authorized manual information to answer that."
+        outcome = "write_blocked" if write_request else "no_authorized_docs"
     if write_request:
         answer = f"{_READ_ONLY_NOTICE}{answer}"
-    return ChatAnswer(answer, sources)
+    return ChatAnswer(
+        answer,
+        sources,
+        route_type="image_rag" if image_data_url else "manual_rag",
+        outcome=outcome,
+    )

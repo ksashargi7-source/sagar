@@ -67,13 +67,76 @@ def ensure_schema() -> None:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """))
+        connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS query_logs (
+                id BIGSERIAL PRIMARY KEY,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                user_email TEXT NOT NULL,
+                user_name TEXT NOT NULL DEFAULT '',
+                employee_code TEXT NOT NULL DEFAULT '',
+                department TEXT NOT NULL DEFAULT '',
+                auth_provider TEXT NOT NULL DEFAULT 'erpnext',
+                authority_level SMALLINT NOT NULL DEFAULT 3,
+                question TEXT NOT NULL,
+                normalized_query TEXT NOT NULL,
+                route_type TEXT NOT NULL DEFAULT 'manual_rag',
+                target_doctype TEXT NOT NULL DEFAULT '',
+                outcome TEXT NOT NULL DEFAULT 'answered',
+                source_count INTEGER NOT NULL DEFAULT 0,
+                top_source TEXT NOT NULL DEFAULT '',
+                top_score DOUBLE PRECISION,
+                latency_ms INTEGER NOT NULL DEFAULT 0,
+                has_image BOOLEAN NOT NULL DEFAULT FALSE
+            )
+        """))
+        connection.execute(text("""
+            CREATE INDEX IF NOT EXISTS query_logs_created_at_idx
+            ON query_logs (created_at DESC)
+        """))
+        connection.execute(text("""
+            CREATE INDEX IF NOT EXISTS query_logs_normalized_idx
+            ON query_logs (normalized_query)
+        """))
+        connection.execute(text("""
+            CREATE INDEX IF NOT EXISTS query_logs_outcome_idx
+            ON query_logs (outcome)
+        """))
+        connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS admin_query_resolutions (
+                normalized_query TEXT PRIMARY KEY,
+                status TEXT NOT NULL DEFAULT 'open',
+                admin_notes TEXT NOT NULL DEFAULT '',
+                updated_by TEXT NOT NULL DEFAULT '',
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """))
+        connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS user_quota_overrides (
+                email TEXT PRIMARY KEY,
+                daily_limit INTEGER NOT NULL CHECK (daily_limit >= 0),
+                updated_by TEXT NOT NULL DEFAULT '',
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """))
+
+
+def get_effective_daily_limit(email: str) -> int:
+    default_limit = get_settings().daily_query_limit
+    if default_limit < 1:
+        raise ValueError("DAILY_QUERY_LIMIT must be positive.")
+    with get_engine().connect() as connection:
+        override = connection.execute(
+            text("SELECT daily_limit FROM user_quota_overrides WHERE email = :email"),
+            {"email": email},
+        ).scalar_one_or_none()
+    return default_limit if override is None else int(override)
 
 
 def reserve_daily_query(email: str) -> tuple[bool, int]:
     """Atomically reserve one of the user's daily queries."""
-    limit = get_settings().daily_query_limit
-    if limit < 1:
-        raise ValueError("DAILY_QUERY_LIMIT must be positive.")
+    limit = get_effective_daily_limit(email)
+    if limit <= 0:
+        return False, 0
     statement = text("""
         INSERT INTO daily_usage (email, usage_date, query_count)
         VALUES (:email, CURRENT_DATE, 1)

@@ -20,8 +20,10 @@ import streamlit as st
 from PIL import Image, UnidentifiedImageError
 
 try:
+    from ui.admin_dashboard import render_admin_dashboard
     from ui.db_manager import render_database_panel
 except ImportError:
+    from admin_dashboard import render_admin_dashboard
     from db_manager import render_database_panel
 
 API = os.getenv("RAG_API_URL", "http://localhost:8000").rstrip("/")
@@ -379,13 +381,16 @@ def _render_sidebar() -> None:
         )
 
         st.caption("Workspace")
-        navigation = (
+        nav_items = [
             ("chat", "Home", ":material/chat:"),
             ("explore", "Explore", ":material/explore:"),
             ("knowledge", "Library", ":material/menu_book:"),
             ("history", "History", ":material/history:"),
             ("database", "Database", ":material/database:"),
-        )
+        ]
+        if (st.session_state.user or {}).get("authority_level") == 1:
+            nav_items.append(("analytics", "Analytics", ":material/analytics:"))
+        navigation = tuple(nav_items)
         for row_start in range(0, len(navigation), 2):
             columns = st.columns(2, gap="small")
             for column, (page, label, icon) in zip(
@@ -854,5 +859,7 @@ else:
         _render_history_page()
     elif st.session_state.page == "database":
         render_database_panel()
+    elif st.session_state.page == "analytics":
+        render_admin_dashboard()
     else:
         _render_chat(_active_conversation())
