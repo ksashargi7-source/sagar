@@ -71,6 +71,22 @@ def test_prompt_has_no_literal_placeholder_and_includes_history():
     assert "What about warehouse?" in messages[-1]["content"]
 
 
+def test_prompt_omits_history_for_unrelated_standalone_question():
+    messages = guardrails.build_prompt(
+        "How do I create a PR?",
+        ["[source: pr_sop.docx]\nOpen Buying > Purchase Receipt."],
+        user_roles=["Purchase User"],
+        history=[
+            {"role": "user", "content": "How do I create a Material Request?"},
+            {"role": "assistant", "content": "Open Stock > Material Request."},
+        ],
+    )
+    user_prompt = messages[-1]["content"]
+    assert "<recent_conversation>" not in user_prompt
+    assert "Material Request" not in user_prompt
+    assert "How do I create a PR?" in user_prompt
+
+
 def test_live_bin_stock_lookup(monkeypatch):
     user = _corporate_user()
     fake_session = _FakeSession(
