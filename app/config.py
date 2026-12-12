@@ -26,7 +26,13 @@ class Settings(BaseSettings):
         default="",
         validation_alias=AliasChoices("API_SECRET", "ERPNEXT_API_SECRET"),
     )
+    erpnext_use_service_account: bool = True
     erpnext_session_encryption_key: str = ""
+    mmos_base_url: str = "https://m-mines.in"
+    mmos_issuer: str = "https://m-mines.in"
+    mmos_service_slug: str = "erp-assistant"
+    mmos_service_key: str = ""
+    streamlit_app_url: str = "http://localhost:8501"
     authority_mapping: dict[str, int] = {
         "IT": 1,
         "CEO": 1,

@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 import requests
@@ -35,6 +36,36 @@ def _format_live_record(doctype: str, record: dict, question: str) -> str:
         if record.get("item_name"):
             return f"- **{code}** — {record['item_name']}"
         return f"- **{code}**"
+    if doctype == "Bin":
+        item = record.get("item_code", "Unknown item")
+        warehouse = record.get("warehouse", "Unknown warehouse")
+        actual = record.get("actual_qty", 0)
+        projected = record.get("projected_qty")
+        reserved = record.get("reserved_qty")
+        details = f"- **{item}** in **{warehouse}** — Actual Qty: **{actual}**"
+        extras = []
+        if projected is not None:
+            extras.append(f"Projected: {projected}")
+        if reserved is not None and float(reserved or 0) != 0:
+            extras.append(f"Reserved: {reserved}")
+        if extras:
+            details += f" ({', '.join(extras)})"
+        return details
+    if doctype == "Purchase Order":
+        name = record.get("name", "Unknown Purchase Order")
+        supplier = record.get("supplier")
+        status = record.get("status")
+        date = record.get("transaction_date")
+        total = record.get("grand_total")
+        head = f"- **{name}**" + (f" — {supplier}" if supplier else "")
+        meta = []
+        if status:
+            meta.append(f"Status: {status}")
+        if date:
+            meta.append(f"Date: {date}")
+        if total is not None:
+            meta.append(f"Total: {total}")
+        return f"{head} ({', '.join(meta)})" if meta else head
     if doctype == "Material Request":
         fields = [f"- **{record.get('name', 'Unknown Material Request')}**"]
         requested_fields = (
@@ -45,8 +76,23 @@ def _format_live_record(doctype: str, record: dict, question: str) -> str:
             ("company", "Company"),
             ("set_warehouse", "Warehouse"),
         )
+        matched_any = False
         for field, label in requested_fields:
             if re.search(rf"\b{re.escape(field.replace('_', ' '))}\b", question, re.IGNORECASE):
+                matched_any = True
+                if record.get(field):
+                    fields.append(f"- {label}: {record[field]}")
+        if not matched_any and re.search(
+            r"\b(recent|latest|my|mine|own|details?|summary|all|pending|draft|open|approved|cancelled)\b",
+            question,
+            re.IGNORECASE,
+        ):
+            for field, label in (
+                ("status", "Status"),
+                ("material_request_type", "Purpose"),
+                ("transaction_date", "Date"),
+                ("set_warehouse", "Warehouse"),
+            ):
                 if record.get(field):
                     fields.append(f"- {label}: {record[field]}")
         return "\n".join(fields)
@@ -62,14 +108,32 @@ def _build_live_section(
 ) -> tuple[str, list[dict]]:
     lines: list[str] = []
     sources: list[dict] = []
+    status_count = guardrails.live_status_count_target(question)
     exact_count_doctype = count_scope if count_scope in LIVE_SEARCH_FIELDS else None
-    target_doctype = guardrails.live_doctype_target(
-        question,
-        complete_count_doctype=exact_count_doctype,
+    target_doctype = (
+        status_count[0]
+        if status_count
+        else guardrails.live_doctype_target(
+            question,
+            complete_count_doctype=exact_count_doctype,
+        )
     )
 
-    if count_scope == "unsupported":
+    if count_scope == "unsupported" and not status_count:
         lines.append("I can count only unfiltered Item, Item Group, and Department records.")
+    elif status_count:
+        st_doctype, st_label = status_count
+        if st_doctype in warnings or "ERPNext" in warnings:
+            lines.append(
+                warnings.get(st_doctype)
+                or f"I couldn't retrieve the {st_doctype} count from ERPNext."
+            )
+        else:
+            count = len(records.get(st_doctype, []))
+            lines.append(
+                f"There {'is' if count == 1 else 'are'} **{count} {st_label.lower()} "
+                f"{st_doctype}{'' if count == 1 else 's'}**."
+            )
     elif exact_count_doctype:
         if exact_count_doctype in warnings or "ERPNext" in warnings:
             lines.append(f"I couldn't retrieve the {exact_count_doctype} count from ERPNext.")
@@ -103,6 +167,7 @@ def _build_live_section(
         if (
             records[doctype]
             or exact_count_doctype == doctype
+            or (status_count and status_count[0] == doctype)
             or guardrails.live_list_scope(question) == doctype
         ):
             sources.append({
@@ -119,6 +184,7 @@ def _answer_from_manuals(
     question: str,
     chunks: list[RetrievedChunk],
     image_data_url: str | None = None,
+    history: Sequence[dict[str, str]] = (),
 ) -> str:
     settings = get_settings()
     base_url = settings.bharat_router_base_url.rstrip("/")
@@ -131,6 +197,7 @@ def _answer_from_manuals(
         question,
         [_format_chunk(chunk) for chunk in chunks],
         user_roles=user.erp_roles,
+        history=history,
     )
     model = settings.llm_model
     if image_data_url:
@@ -225,17 +292,30 @@ def _manual_sources(chunks: list[RetrievedChunk]) -> list[dict]:
     return list(sources_by_name.values())
 
 
+_READ_ONLY_NOTICE = (
+    "> **Read-Only Notice:** This assistant has read-only access to ERPNext and "
+    "cannot create, update, approve, or submit records on your behalf.\n\n"
+)
+
+
 def answer_question(
     user: User,
     question: str,
     image_data_url: str | None = None,
+    history: Sequence[dict[str, str]] = (),
 ) -> ChatAnswer:
     check = guardrails.check_input(question)
     if not check.allowed:
         log_event("blocked_input", user=user.email, reason=check.reason)
         return ChatAnswer(check.reason or "Request blocked.", [], blocked=True)
 
-    count_scope = guardrails.live_count_scope(question)
+    write_request = guardrails.is_write_action_request(question)
+    status_count = None if write_request else guardrails.live_status_count_target(question)
+    count_scope = (
+        None
+        if (write_request or status_count)
+        else guardrails.live_count_scope(question)
+    )
     if count_scope == "unsupported":
         answer, _ = _build_live_section(
             user,
@@ -249,11 +329,19 @@ def answer_question(
     complete_count_doctype = (
         count_scope if count_scope in LIVE_SEARCH_FIELDS else None
     )
-    live_doctype = guardrails.live_doctype_target(
-        question,
-        complete_count_doctype=complete_count_doctype,
+    live_doctype = (
+        None
+        if write_request
+        else (
+            status_count[0]
+            if status_count
+            else guardrails.live_doctype_target(
+                question,
+                complete_count_doctype=complete_count_doctype,
+            )
+        )
     )
-    if guardrails.needs_live_erp_clarification(question):
+    if not write_request and guardrails.needs_live_erp_clarification(question):
         log_event(
             "clarification_required",
             user=user.email,
@@ -311,8 +399,14 @@ def answer_question(
     sources = _manual_sources(chunks)
     if chunks or image_data_url:
         answer = _answer_from_manuals(
-            user, question, chunks, image_data_url=image_data_url
+            user,
+            question,
+            chunks,
+            image_data_url=image_data_url,
+            history=history,
         )
     else:
         answer = "I don't have enough authorized manual information to answer that."
+    if write_request:
+        answer = f"{_READ_ONLY_NOTICE}{answer}"
     return ChatAnswer(answer, sources)

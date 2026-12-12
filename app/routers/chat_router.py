@@ -21,8 +21,14 @@ MAX_IMAGE_PIXELS = 20_000_000
 IMAGE_FORMATS = {"image/png": "PNG", "image/jpeg": "JPEG"}
 
 
+class ChatHistoryMessage(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=12)
 
 
 class TTSRequest(BaseModel):
@@ -88,6 +94,7 @@ def _run_chat(
     user: User,
     question: str,
     image_data_url: str | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> ChatResponse:
     allowed, _ = reserve_daily_query(user.email)
     if not allowed:
@@ -96,12 +103,12 @@ def _run_chat(
             detail=f"Daily query quota reached ({get_settings().daily_query_limit}).",
         )
     try:
-        if image_data_url is None:
-            result = answer_question(user, question)
-        else:
-            result = answer_question(
-                user, question, image_data_url=image_data_url
-            )
+        kwargs: dict = {}
+        if image_data_url is not None:
+            kwargs["image_data_url"] = image_data_url
+        if history:
+            kwargs["history"] = history
+        result = answer_question(user, question, **kwargs)
     except ERPNextSessionError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     except ERPNextPermissionError as exc:
@@ -115,7 +122,8 @@ def _run_chat(
 
 @router.post("", response_model=ChatResponse)
 def chat(request: ChatRequest, user: User = Depends(get_current_user)) -> ChatResponse:
-    return _run_chat(user, request.question)
+    history = [{"role": item.role, "content": item.content} for item in request.history]
+    return _run_chat(user, request.question, history=history)
 
 
 @router.post("/image", response_model=ChatResponse)
@@ -141,7 +149,7 @@ def generate_speech(
     except Exception as exc:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"ElevenLabs TTS service error: {exc}",
+            detail="Voice synthesis service is temporarily unavailable.",
         ) from exc
 
 
@@ -154,7 +162,14 @@ def transcribe_speech(
         text = speech_to_text(audio.file)
         return {"text": text}
     except Exception as exc:
+        status_code = getattr(exc, "status_code", None)
+        msg = str(exc).lower()
+        if status_code == 400 or "invalid" in msg or "corrupt" in msg or "audio" in msg:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail="Could not transcribe audio. Please upload a valid audio recording.",
+            ) from exc
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"ElevenLabs STT service error: {exc}",
+            detail="Speech transcription service is temporarily unavailable.",
         ) from exc

@@ -13,7 +13,11 @@ from .guardrails import (
     item_code_requested,
     live_doctype_target,
     live_list_scope,
+    live_status_count_target,
     needs_live_material_request_lookup,
+    needs_live_purchase_order_lookup,
+    requested_status_filter,
+    requests_personal_records,
 )
 from .erpnext_sessions import (
     ERPNextSessionError,
@@ -32,11 +36,35 @@ MATERIAL_REQUEST_FIELDS = [
     "schedule_date",
     "company",
     "set_warehouse",
+    "owner",
+]
+BIN_FIELDS = [
+    "item_code",
+    "warehouse",
+    "actual_qty",
+    "projected_qty",
+    "reserved_qty",
+]
+PURCHASE_ORDER_FIELDS = [
+    "name",
+    "supplier",
+    "status",
+    "transaction_date",
+    "grand_total",
+    "owner",
 ]
 LIVE_SEARCH_FIELDS = {
     "Material Request": (
         MATERIAL_REQUEST_FIELDS,
-        ("name", "material_request_type", "status"),
+        ("name", "material_request_type", "status", "set_warehouse"),
+    ),
+    "Purchase Order": (
+        PURCHASE_ORDER_FIELDS,
+        ("name", "supplier", "status"),
+    ),
+    "Bin": (
+        BIN_FIELDS,
+        ("item_code", "warehouse"),
     ),
     "Item": (ITEM_FIELDS, ("name", "item_name", "item_group")),
     "Item Group": (ITEM_GROUP_FIELDS, ("name", "parent_item_group")),
@@ -81,6 +109,17 @@ def _check_response(response: requests.Response, operation: str) -> None:
 
 def _open_user_session(user: User) -> requests.Session:
     settings = get_settings()
+    use_service_account = getattr(settings, "erpnext_use_service_account", False)
+    api_key = getattr(settings, "erpnext_api_key", "")
+    api_secret = getattr(settings, "erpnext_api_secret", "")
+    if use_service_account and api_key and api_secret:
+        base_url = settings.erpnext_base_url.rstrip("/")
+        if not base_url:
+            raise ERPNextLiveError("ERPNEXT_BASE_URL is not configured.")
+        session = requests.Session()
+        session.headers["Authorization"] = f"token {api_key}:{api_secret}"
+        return session
+
     cookies = load_erpnext_session(user)
     session = requests.Session()
     session.cookies.update(cookies)
@@ -251,6 +290,69 @@ def _verify_read_access(session: requests.Session, doctype: str) -> None:
         raise ERPNextLiveError(f"ERPNext returned an invalid {doctype} response.")
 
 
+def _has_linked_erpnext_email(user: User) -> bool:
+    email = (user.email or "").strip().lower()
+    return bool(email) and not email.endswith("@mmos.m-mines.in")
+
+
+def _status_filters_for(doctype: str, status_filter: str | None) -> list[list[Any]]:
+    if not status_filter:
+        return []
+    if doctype == "Purchase Order" and status_filter in {"Pending", "Open"}:
+        return [[doctype, "status", "in", ["To Receive and Bill", "To Bill", "To Receive"]]]
+    if doctype == "Material Request" and status_filter == "Open":
+        return [[doctype, "status", "in", ["Pending", "Partially Ordered", "Partially Received"]]]
+    return [[doctype, "status", "=", status_filter]]
+
+
+def _fetch_filtered_records(
+    session: requests.Session,
+    doctype: str,
+    fields: list[str],
+    *,
+    filters: list[list[Any]] | None = None,
+    or_filters: list[list[Any]] | None = None,
+    order_by: str = "modified desc",
+    limit: int = 20,
+    fetch_all: bool = False,
+) -> list[dict[str, Any]]:
+    settings = get_settings()
+    page_size = PAGE_SIZE if fetch_all else limit
+    records: list[dict[str, Any]] = []
+    start = 0
+    while True:
+        params: dict[str, Any] = {
+            "fields": json.dumps(fields),
+            "limit_start": start,
+            "limit_page_length": page_size,
+            "order_by": order_by,
+        }
+        if filters:
+            params["filters"] = json.dumps(filters)
+        if or_filters:
+            params["or_filters"] = json.dumps(or_filters)
+        try:
+            response = session.get(
+                f"{settings.erpnext_base_url.rstrip('/')}/api/resource/{quote(doctype, safe='')}",
+                params=params,
+                timeout=30,
+                allow_redirects=False,
+            )
+        except requests.RequestException as exc:
+            raise ERPNextLiveError(f"Could not search live {doctype} records.") from exc
+        _check_response(response, doctype)
+        try:
+            page = response.json().get("data")
+        except (ValueError, AttributeError) as exc:
+            raise ERPNextLiveError(f"ERPNext returned an invalid {doctype} response.") from exc
+        if not isinstance(page, list):
+            raise ERPNextLiveError(f"ERPNext returned an invalid {doctype} response.")
+        records.extend(record for record in page if isinstance(record, dict))
+        if not fetch_all or len(page) < page_size:
+            return records
+        start += page_size
+
+
 def search_live_records(
     user: User,
     question: str,
@@ -261,10 +363,15 @@ def search_live_records(
     records = {doctype: [] for doctype in LIVE_SEARCH_FIELDS}
     warnings: dict[str, str] = {}
     terms = _search_terms(question)
+    status_count = live_status_count_target(question)
+    status_filter = requested_status_filter(question)
+    personal_only = requests_personal_records(question)
     target_doctype = live_doctype_target(
         question,
         complete_count_doctype=complete_count_doctype,
     )
+    if not target_doctype and status_count:
+        target_doctype = status_count[0]
     list_doctype = live_list_scope(question)
     target_doctypes = {target_doctype} if target_doctype else set()
     if not target_doctypes:
@@ -277,7 +384,30 @@ def search_live_records(
             if doctype not in target_doctypes:
                 continue
             try:
-                if doctype == complete_count_doctype:
+                if personal_only and doctype in {"Purchase Order", "Material Request"}:
+                    if not _has_linked_erpnext_email(user):
+                        identity = user.full_name or user.email
+                        warnings[doctype] = (
+                            f"Your MM OS account ({identity}) does not have a linked "
+                            f"corporate ERPNext email, so I cannot filter {doctype} records by 'my'. "
+                            f"Ask with a specific record ID, supplier, or 'recent {doctype}s' instead."
+                        )
+                        continue
+
+                extra_filters: list[list[Any]] = []
+                if personal_only and doctype in {"Purchase Order", "Material Request"}:
+                    extra_filters.append([doctype, "owner", "=", user.email])
+
+                if status_count and doctype == status_count[0]:
+                    extra_filters.extend(_status_filters_for(doctype, status_count[1]))
+                    records[doctype] = _fetch_filtered_records(
+                        session,
+                        doctype,
+                        ["name", "status"],
+                        filters=extra_filters,
+                        fetch_all=True,
+                    )
+                elif doctype == complete_count_doctype:
                     records[doctype] = _fetch_all(
                         session, doctype, LIVE_COUNT_FIELDS[doctype]
                     )
@@ -286,6 +416,25 @@ def search_live_records(
                 elif doctype == list_doctype and not terms:
                     records[doctype] = _fetch_all(
                         session, doctype, LIVE_LIST_FIELDS[doctype]
+                    )
+                elif (
+                    doctype in {"Purchase Order", "Material Request"}
+                    and not terms
+                    and (
+                        personal_only
+                        or status_filter is not None
+                        or "recent" in question.lower()
+                        or "latest" in question.lower()
+                    )
+                ):
+                    extra_filters.extend(_status_filters_for(doctype, status_filter))
+                    records[doctype] = _fetch_filtered_records(
+                        session,
+                        doctype,
+                        fields,
+                        filters=extra_filters or None,
+                        order_by="transaction_date desc, modified desc",
+                        limit=15,
                     )
                 elif not terms and (
                     doctype != "Material Request"
@@ -296,10 +445,29 @@ def search_live_records(
                         "Item Group": "Which item group should I look up?",
                         "Department": "Which department should I look up?",
                         "Material Request": "Which Material Request number should I look up?",
+                        "Purchase Order": "Which Purchase Order number, supplier, or recent POs should I look up?",
+                        "Bin": "Which item code or warehouse should I check stock for?",
                     }[doctype]
                 elif terms:
                     if doctype == "Material Request" and not needs_live_material_request_lookup(question):
                         _verify_read_access(session, doctype)
+                    elif doctype == "Purchase Order" and not needs_live_purchase_order_lookup(question):
+                        _verify_read_access(session, doctype)
+                    elif extra_filters or status_filter:
+                        extra_filters.extend(_status_filters_for(doctype, status_filter))
+                        or_filters = [
+                            [doctype, field, "like", f"%{term}%"]
+                            for term in terms
+                            for field in search_fields
+                        ]
+                        records[doctype] = _fetch_filtered_records(
+                            session,
+                            doctype,
+                            fields,
+                            filters=extra_filters or None,
+                            or_filters=or_filters,
+                            limit=20,
+                        )
                     else:
                         fields_to_fetch = fields
                         fields_to_search = search_fields
@@ -320,6 +488,8 @@ def search_live_records(
                         )
                 elif doctype == "Material Request":
                     _verify_read_access(session, doctype)
+                elif doctype == "Purchase Order":
+                    _verify_read_access(session, doctype)
             except ERPNextPermissionError:
                 warnings[doctype] = f"Your ERPNext account cannot read {doctype}."
             except ERPNextLiveError:
@@ -330,16 +500,19 @@ def search_live_records(
 
 
 _SEARCH_STOP_WORDS = {
-    "a", "about", "all", "an", "and", "are", "by", "check", "code", "company", "count",
-    "create", "current", "date", "details", "display", "disabled",
-    "department", "departments", "does", "enabled", "erp", "erpnext", "find", "for",
-    "do", "fetch", "get", "give", "group", "groups", "has", "have", "how", "i", "in", "is",
-    "item", "items", "material", "request", "requests",
-    "mr",
-    "list", "live", "lookup", "look", "many", "me", "my", "name", "number", "of",
-    "once", "please", "process", "product", "products", "purpose", "retrieve",
-    "search", "show", "sku", "status", "steps", "the", "there", "to", "type",
-    "up", "warehouse", "we", "what", "which", "with", "work", "works",
+    "a", "about", "all", "an", "and", "approved", "are", "available", "bill", "by",
+    "cancelled", "check", "closed", "code", "company", "completed", "count",
+    "create", "current", "date", "department", "departments", "details", "disabled",
+    "display", "do", "does", "draft", "enabled", "erp", "erpnext", "fetch", "find",
+    "for", "get", "give", "group", "groups", "has", "have", "how", "i", "in",
+    "inventory", "is", "item", "items", "latest", "list", "live", "look", "lookup",
+    "many", "material", "me", "mine", "mr", "my", "name", "number", "of", "once",
+    "open", "order", "orders", "own", "pending", "please", "po", "process",
+    "product", "products", "purchase", "purpose", "qty", "quantity", "receive",
+    "recent", "record", "records", "rejected", "request", "requests", "retrieve",
+    "search", "show", "sku", "status", "steps", "stock", "submitted", "the",
+    "there", "to", "type", "up", "warehouse", "we", "what", "which", "with",
+    "work", "works",
 }
 
 

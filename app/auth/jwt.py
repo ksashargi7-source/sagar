@@ -5,7 +5,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 
 from ..config import get_settings
-from ..services.erpnext_sessions import ERPNextSessionError, ensure_erpnext_session_active
+from ..services.erpnext_sessions import (
+    ERPNextSessionError,
+    ensure_erpnext_session_active,
+    ensure_provider_session_active,
+)
 from .models import User
 
 _bearer = HTTPBearer(auto_error=True)
@@ -21,6 +25,9 @@ def create_access_token(user: User, erpnext_session_id: str) -> str:
             "authority_level": user.authority_level,
             "erp_roles": user.erp_roles,
             "designation": user.designation,
+            "auth_provider": user.auth_provider,
+            "employee_code": user.employee_code,
+            "department": user.department,
             "jti": erpnext_session_id,
             "exp": expires,
         },
@@ -39,15 +46,26 @@ def get_current_user(
             settings.jwt_secret,
             algorithms=[settings.jwt_algorithm],
         )
+        auth_provider = payload.get("auth_provider") or "erpnext"
         user = User(
             email=payload["sub"],
             full_name=payload.get("name") or payload["sub"],
             authority_level=payload["authority_level"],
             erp_roles=payload.get("erp_roles") or [],
             designation=payload.get("designation"),
+            auth_provider=auth_provider,
+            employee_code=payload.get("employee_code"),
+            department=payload.get("department"),
             erpnext_session_id=payload["jti"],
         )
-        ensure_erpnext_session_active(user.erpnext_session_id or "", user.email)
+        if auth_provider == "erpnext":
+            ensure_erpnext_session_active(user.erpnext_session_id or "", user.email)
+        else:
+            ensure_provider_session_active(
+                user.erpnext_session_id or "",
+                user.email,
+                auth_provider,
+            )
         return user
     except (JWTError, KeyError, TypeError, ValueError, ERPNextSessionError):
         raise HTTPException(

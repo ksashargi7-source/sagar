@@ -1,0 +1,15 @@
+.git/
+.github/
+.venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+.env
+audit.log
+chroma_db/
+*.db
+exports/
+tests/
+data/
+PROJECT_CONTEXT.md
+README.md
