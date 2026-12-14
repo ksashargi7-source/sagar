@@ -17,6 +17,7 @@ if str(ROOT_DIR) not in sys.path:
 
 import requests
 import streamlit as st
+import streamlit.components.v1 as components
 from PIL import Image, UnidentifiedImageError
 
 from app.config import get_settings
@@ -496,7 +497,13 @@ def _render_sidebar() -> None:
                 st.session_state.conversations = []
                 st.session_state.pending_question = None
                 st.session_state.page = "chat"
-            st.rerun()
+            redirect_url = escape(MMOS_PORTAL_URL)
+            components.html(
+                f'<script>window.top.location.href = "{redirect_url}";</script>',
+                height=0,
+            )
+            st.markdown(f"Signed out. Redirecting to [MM OS]({redirect_url})...")
+            st.stop()
 
 
 def _render_chat(conversation: dict[str, Any]) -> None:
