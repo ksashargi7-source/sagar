@@ -35,6 +35,13 @@ _PROCEDURE_RE = re.compile(
     r"\b(?:how\s+(?:to|do|can i)|create|add|configure|set up|procedure|steps)\b",
     re.IGNORECASE,
 )
+_TROUBLESHOOT_RE = re.compile(
+    r"\b(?:not\s+able\s+to|unable\s+to|can'?t|cannot|can\s+not|"
+    r"why\s+(?:is|are|am|do|does|did|can'?t|cannot|not)|"
+    r"not\s+(?:showing|appearing|coming|visible|listed|available|working|found|getting)|"
+    r"get\s+items?\s+from|error|issue|problem|troubleshoot|fix|solve|resolve)\b",
+    re.IGNORECASE,
+)
 _WRITE_ACTION_RE = re.compile(
     r"^\s*(?:please\s+)?(?:can\s+you\s+|could\s+you\s+|help\s+me\s+)?"
     r"(?:create|make|raise|submit|approve|cancel|delete|update|modify|edit|issue)\b",
@@ -78,7 +85,7 @@ _STATUS_FILTER_WORDS = {
 }
 _ITEM_LOOKUP_RE = re.compile(
     r"\b(?:item code|item name|stock item|item record|product|sku)\b|"
-    r"\b(?:find|search|show|look up|details for)\b.*\bitems?\b",
+    r"\b(?:find|search|show|look up|details for)(?:\s+(?:for|an?|the|live|all|matching)){0,3}\s+items?\b",
     re.IGNORECASE,
 )
 _ITEM_CODE_TARGET_RE = re.compile(
@@ -219,13 +226,14 @@ def needs_live_item_group_lookup(question: str) -> bool:
         _GROUP_RE.search(question)
         and _GROUP_LOOKUP_RE.search(question)
         and not _PROCEDURE_RE.search(question)
+        and not _TROUBLESHOOT_RE.search(question)
         and not _DEFINITION_RE.search(question)
         and group_count_scope(question) is None
     )
 
 
 def needs_live_item_lookup(question: str) -> bool:
-    if _PROCEDURE_RE.search(question):
+    if _PROCEDURE_RE.search(question) or _TROUBLESHOOT_RE.search(question):
         return False
     if _DEFINITION_RE.search(question) and not _ITEM_CODE_TARGET_RE.search(question):
         return False
@@ -238,6 +246,7 @@ def needs_live_bin_lookup(question: str) -> bool:
     return bool(
         _STOCK_QUERY_RE.search(question)
         and not _PROCEDURE_RE.search(question)
+        and not _TROUBLESHOOT_RE.search(question)
     )
 
 
@@ -250,6 +259,7 @@ def needs_live_material_request_lookup(question: str) -> bool:
         mentions_material_request(question)
         and (_GROUP_LOOKUP_RE.search(question) or _MATERIAL_REQUEST_ID_RE.search(question))
         and not _PROCEDURE_RE.search(question)
+        and not _TROUBLESHOOT_RE.search(question)
         and not _DEFINITION_RE.search(question)
     )
 
@@ -259,6 +269,7 @@ def needs_live_purchase_order_lookup(question: str) -> bool:
         mentions_purchase_order(question)
         and (_GROUP_LOOKUP_RE.search(question) or _PURCHASE_ORDER_ID_RE.search(question))
         and not _PROCEDURE_RE.search(question)
+        and not _TROUBLESHOOT_RE.search(question)
         and not _DEFINITION_RE.search(question)
     )
 
@@ -268,6 +279,7 @@ def needs_live_department_lookup(question: str) -> bool:
         re.search(r"\bdepartments?\b", question, re.IGNORECASE)
         and _GROUP_LOOKUP_RE.search(question)
         and not _PROCEDURE_RE.search(question)
+        and not _TROUBLESHOOT_RE.search(question)
         and not _DEFINITION_RE.search(question)
     )
 
@@ -277,6 +289,7 @@ def live_list_scope(question: str) -> str | None:
     if (
         _COUNT_RE.search(question)
         or _PROCEDURE_RE.search(question)
+        or _TROUBLESHOOT_RE.search(question)
         or _DEFINITION_RE.search(question)
     ):
         return None

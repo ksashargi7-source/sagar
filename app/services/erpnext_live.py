@@ -500,19 +500,24 @@ def search_live_records(
 
 
 _SEARCH_STOP_WORDS = {
-    "a", "about", "all", "an", "and", "approved", "are", "available", "bill", "by",
-    "cancelled", "check", "closed", "code", "company", "completed", "count",
-    "create", "current", "date", "department", "departments", "details", "disabled",
-    "display", "do", "does", "draft", "enabled", "erp", "erpnext", "fetch", "find",
-    "for", "get", "give", "group", "groups", "has", "have", "how", "i", "in",
-    "inventory", "is", "item", "items", "latest", "list", "live", "look", "lookup",
-    "many", "material", "me", "mine", "mr", "my", "name", "number", "of", "once",
-    "open", "order", "orders", "own", "pending", "please", "po", "process",
-    "product", "products", "purchase", "purpose", "qty", "quantity", "receive",
-    "recent", "record", "records", "rejected", "request", "requests", "retrieve",
-    "search", "show", "sku", "status", "steps", "stock", "submitted", "the",
-    "there", "to", "type", "up", "warehouse", "we", "what", "which", "with",
-    "work", "works",
+    "a", "able", "about", "after", "all", "an", "and", "appearing", "approved",
+    "are", "available", "because", "before", "bill", "but", "by", "can",
+    "cancelled", "cannot", "cant", "check", "closed", "code", "coming",
+    "company", "completed", "could", "count", "create", "current", "date",
+    "department", "departments", "details", "disabled", "display", "do", "does",
+    "draft", "enabled", "erp", "erpnext", "fetch", "find", "finding", "for",
+    "from", "get", "getting", "give", "group", "groups", "has", "have", "how",
+    "i", "in", "into", "inventory", "is", "item", "items", "latest", "list",
+    "live", "look", "lookup", "many", "material", "me", "mine", "mr", "my",
+    "name", "need", "not", "number", "of", "once", "only", "onto", "open",
+    "order", "orders", "own", "pending", "please", "po", "process", "product",
+    "products", "purchase", "purchased", "purpose", "qty", "quantity",
+    "receive", "recent", "record", "records", "rejected", "request",
+    "requests", "retrieve", "search", "should", "show", "showing", "since",
+    "sku", "status", "steps", "stock", "submitted", "the", "there", "to",
+    "tried", "trying", "type", "unable", "up", "used", "using", "want",
+    "warehouse", "we", "what", "when", "where", "which", "while", "why",
+    "with", "within", "without", "work", "works", "would",
 }
 
 

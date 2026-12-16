@@ -263,3 +263,10 @@ def test_format_markdown_steps_preserves_menu_paths_and_sections():
     assert "\n   - Request." not in formatted
     assert "### Purchase Material Request" in formatted
     assert "### Material Transfer" in formatted
+
+
+def test_troubleshooting_question_does_not_trigger_live_item_dump():
+    q = "in purchased order i am not able to find the material request to get item from"
+    assert guardrails.needs_live_item_lookup(q) is False
+    assert guardrails.live_doctype_target(q) is None
+    assert guardrails.live_list_scope(q) is None
