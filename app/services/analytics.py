@@ -561,25 +561,34 @@ def get_user_queries(
 
 
 def get_storage_stats() -> dict[str, Any]:
-    retention_days = get_settings().query_log_retention_days
+    settings = get_settings()
+    retention_days = settings.query_log_retention_days
+    chat_retention_days = settings.chat_history_retention_days
     with get_engine().connect() as conn:
         row = conn.execute(
             text("""
                 SELECT
                     (SELECT COUNT(*)::int FROM query_logs) AS query_logs_rows,
+                    (SELECT COUNT(*)::int FROM chat_conversations) AS chat_conversations_rows,
                     (SELECT MIN(created_at) FROM query_logs) AS oldest_log_at,
                     pg_size_pretty(pg_total_relation_size('query_logs')) AS query_logs_size,
+                    pg_size_pretty(
+                        pg_total_relation_size('chat_conversations') + pg_total_relation_size('chat_messages')
+                    ) AS chat_history_size,
                     pg_size_pretty(pg_total_relation_size('document_chunks')) AS document_chunks_size,
                     pg_size_pretty(pg_database_size(current_database())) AS total_db_size
             """)
         ).mappings().one()
     return {
         "query_logs_rows": row["query_logs_rows"] or 0,
+        "chat_conversations_rows": row["chat_conversations_rows"] or 0,
         "oldest_log_at": row["oldest_log_at"].isoformat() if row["oldest_log_at"] else "",
         "query_logs_size": row["query_logs_size"] or "0 bytes",
+        "chat_history_size": row["chat_history_size"] or "0 bytes",
         "document_chunks_size": row["document_chunks_size"] or "0 bytes",
         "total_db_size": row["total_db_size"] or "0 bytes",
         "retention_days": retention_days,
+        "chat_retention_days": chat_retention_days,
     }
 
 

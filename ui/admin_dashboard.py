@@ -420,11 +420,12 @@ def render_admin_dashboard() -> None:
         st.divider()
         st.subheader("Storage & Log Retention")
         storage = data.get("storage", {})
-        s1, s2, s3, s4 = st.columns(4)
+        s1, s2, s3, s4, s5 = st.columns(5)
         s1.metric("Query Log Rows", storage.get("query_logs_rows", 0))
         s2.metric("Query Logs Size", storage.get("query_logs_size", "N/A"))
-        s3.metric("Knowledge Chunks Size", storage.get("document_chunks_size", "N/A"))
-        s4.metric("Total DB Size", storage.get("total_db_size", "N/A"))
+        s3.metric("Saved Chats (10d)", storage.get("chat_conversations_rows", 0))
+        s4.metric("Chat History Size", storage.get("chat_history_size", "N/A"))
+        s5.metric("Total DB Size", storage.get("total_db_size", "N/A"))
 
         p1, p2 = st.columns([1.2, 1])
         with p1:

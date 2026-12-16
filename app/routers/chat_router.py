@@ -11,6 +11,11 @@ from ..auth.jwt import get_current_user
 from ..auth.models import User
 from ..config import get_settings
 from ..services.analytics import log_query_event
+from ..services.chat_history import (
+    append_turn,
+    delete_user_conversation,
+    list_user_conversations,
+)
 from ..services.database import reserve_daily_query
 from ..services.erpnext_live import ERPNextLiveError, ERPNextPermissionError
 from ..services.erpnext_sessions import ERPNextSessionError
@@ -31,6 +36,7 @@ class ChatHistoryMessage(BaseModel):
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=12)
+    conversation_id: str | None = Field(default=None, max_length=64)
 
 
 class TTSRequest(BaseModel):
@@ -97,6 +103,7 @@ def _run_chat(
     question: str,
     image_data_url: str | None = None,
     history: list[dict[str, str]] | None = None,
+    conversation_id: str | None = None,
 ) -> ChatResponse:
     allowed, _ = reserve_daily_query(user.email)
     if not allowed:
@@ -170,25 +177,68 @@ def _run_chat(
         latency_ms=int((time.perf_counter() - started) * 1000),
         has_image=image_data_url is not None,
     )
+    if conversation_id:
+        append_turn(
+            user_email=user.email,
+            conversation_id=conversation_id,
+            question=question,
+            answer=result.answer,
+            sources=result.sources,
+            has_image=image_data_url is not None,
+        )
     return ChatResponse(answer=result.answer, sources=result.sources, blocked=result.blocked)
 
 
 @router.post("", response_model=ChatResponse)
 def chat(request: ChatRequest, user: User = Depends(get_current_user)) -> ChatResponse:
     history = [{"role": item.role, "content": item.content} for item in request.history]
-    return _run_chat(user, request.question, history=history)
+    return _run_chat(
+        user,
+        request.question,
+        history=history,
+        conversation_id=request.conversation_id,
+    )
 
 
 @router.post("/image", response_model=ChatResponse)
 def chat_with_image(
     image: UploadFile = File(...),
     question: str = Form(default="", max_length=4000),
+    conversation_id: str = Form(default="", max_length=64),
     user: User = Depends(get_current_user),
 ) -> ChatResponse:
     question = question.strip() or (
         "Please analyze the attached screenshot and explain the visible issue."
     )
-    return _run_chat(user, question, _image_data_url(image))
+    conv_id = conversation_id.strip() if isinstance(conversation_id, str) else ""
+    return _run_chat(
+        user,
+        question,
+        _image_data_url(image),
+        conversation_id=conv_id or None,
+    )
+
+
+@router.get("/history")
+def get_chat_history(
+    limit: int = 25,
+    user: User = Depends(get_current_user),
+) -> dict:
+    return {
+        "conversations": list_user_conversations(user.email, limit=limit),
+        "retention_days": get_settings().chat_history_retention_days,
+    }
+
+
+@router.delete("/history/{conversation_id}")
+def remove_chat_history(
+    conversation_id: str,
+    user: User = Depends(get_current_user),
+) -> dict:
+    return {
+        "status": "ok",
+        "deleted": delete_user_conversation(user.email, conversation_id),
+    }
 
 
 @router.post("/tts")

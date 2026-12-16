@@ -122,6 +122,35 @@ def ensure_schema() -> None:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """))
+        connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS chat_conversations (
+                id TEXT PRIMARY KEY,
+                user_email TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT 'New conversation',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """))
+        connection.execute(text("""
+            CREATE INDEX IF NOT EXISTS chat_conversations_user_updated_idx
+            ON chat_conversations (user_email, updated_at DESC)
+        """))
+        connection.execute(text("""
+            CREATE TABLE IF NOT EXISTS chat_messages (
+                id BIGSERIAL PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
+                user_email TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                sources_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                has_image BOOLEAN NOT NULL DEFAULT FALSE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """))
+        connection.execute(text("""
+            CREATE INDEX IF NOT EXISTS chat_messages_conv_id_idx
+            ON chat_messages (conversation_id, id ASC)
+        """))
 
 
 def get_effective_daily_limit(email: str) -> int:

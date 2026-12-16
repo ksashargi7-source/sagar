@@ -222,12 +222,30 @@ def _render_chat_entry(entry: dict[str, Any], key_prefix: str) -> None:
     )
 
 
+def _load_persisted_conversations(token: str) -> list[dict[str, Any]]:
+    try:
+        response = requests.get(
+            f"{API}/chat/history",
+            params={"limit": 25},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        if response.ok:
+            items = response.json().get("conversations", [])
+            if isinstance(items, list):
+                return [c for c in items if isinstance(c, dict) and c.get("id")]
+    except requests.RequestException:
+        pass
+    return []
+
+
 def _complete_login(body: dict[str, Any]) -> None:
     st.session_state.token = body["access_token"]
     st.session_state.user = body["user"]
-    conversation = _new_conversation()
-    st.session_state.conversations = [conversation]
-    st.session_state.active_conversation_id = conversation["id"]
+    fresh = _new_conversation()
+    saved = _load_persisted_conversations(body["access_token"])
+    st.session_state.conversations = [fresh, *saved]
+    st.session_state.active_conversation_id = fresh["id"]
     st.session_state.page = "chat"
     st.rerun()
 
@@ -420,7 +438,7 @@ def _render_sidebar() -> None:
                         st.session_state.page = page
                         st.rerun()
 
-        st.caption("Recent chats · this session")
+        st.caption("Recent chats (saved 10 days)")
         query = st.session_state.conversation_search.strip().casefold()
         visible_conversations = [
             conversation
@@ -680,7 +698,7 @@ def _render_chat(conversation: dict[str, Any]) -> None:
                     if uploaded_image is not None and image_bytes is not None:
                         response = requests.post(
                             f"{API}/chat/image",
-                            data={"question": question},
+                            data={"question": question, "conversation_id": conversation["id"]},
                             files={
                                 "image": (
                                     uploaded_image.name,
@@ -700,7 +718,11 @@ def _render_chat(conversation: dict[str, Any]) -> None:
                         ]
                         response = requests.post(
                             f"{API}/chat",
-                            json={"question": question, "history": history},
+                            json={
+                                "question": question,
+                                "history": history,
+                                "conversation_id": conversation["id"],
+                            },
                             headers=headers,
                             timeout=180,
                         )
@@ -815,7 +837,7 @@ def _render_explore_page() -> None:
 def _render_history_page() -> None:
     _render_assistant_badge()
     st.title("History")
-    st.caption("Conversations from this browser session.")
+    st.caption("Your saved conversations from the last 10 days.")
     if not st.session_state.conversations:
         st.caption("Your conversations will appear here.")
         return
